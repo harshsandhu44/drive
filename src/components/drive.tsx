@@ -643,6 +643,18 @@ export default function Drive() {
   });
   const aidsRef = useRef(aids);
   const [settings, setSettings] = useState(false);
+  // The race as it stood when paused: each car in running order with its tyres, a set a stint.
+  const [pauseRows, setPauseRows] = useState<
+    {
+      id: number;
+      code: string;
+      stints: Tyre[];
+      laps: number[];
+      stops: number;
+      best: number;
+      out: boolean;
+    }[]
+  >([]);
   const [shownWeather] = useState(weatherShown);
   const weatherShownRef = useRef(shownWeather);
   const [weather, setWeather] = useState<Mode>(() => read(WEATHER, "auto"));
@@ -1220,6 +1232,19 @@ export default function Drive() {
       pauseEl.current!.hidden = !paused;
       abandonEl.current!.hidden = !quali;
       quitEl.current!.hidden = !!quali;
+      setPauseRows(
+        paused && !quali && !race.session
+          ? order(race).map((r) => ({
+              id: r.id,
+              code: driver(race, r.id).code,
+              stints: [...r.stints],
+              laps: r.sets.map((at, k) => (r.sets[k + 1] ?? r.laps) - at),
+              stops: r.stints.length - 1,
+              best: r.best,
+              out: !!r.out,
+            }))
+          : [],
+      );
       keys.clear();
     };
     // Ends your quali lap without a time.
@@ -2054,8 +2079,7 @@ export default function Drive() {
               , {trackName(calendar[0]!)} to {trackName(calendar.at(-1)!)}
             </>
           )}
-          . The series, distance, qualifying and lineup are set for the
-          season.
+          . The series, distance, qualifying and lineup are set for the season.
         </p>
         <Choice
           name="Series"
@@ -2328,53 +2352,93 @@ export default function Drive() {
           ref={pauseEl}
           hidden
           role="status"
-          className={`${panel} absolute top-[30%] left-1/2 flex -translate-x-1/2 items-center gap-4 px-4 py-3`}
+          className={`${panel} absolute top-[20%] left-1/2 flex max-h-[70%] -translate-x-1/2 flex-col gap-3 overflow-y-auto px-4 py-3`}
         >
-          <div>
-            <p className="disp text-xl leading-none whitespace-nowrap">Paused</p>
-            <p className={`${label} mt-1 whitespace-nowrap pointer-coarse:hidden`}>
-              P to resume, R to restart
-            </p>
+          <div className="flex items-center gap-4">
+            <div>
+              <p className="disp text-xl leading-none whitespace-nowrap">Paused</p>
+              <p className={`${label} mt-1 whitespace-nowrap pointer-coarse:hidden`}>
+                P to resume, R to restart
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => restart.current()}
+              className="min-h-11 rounded-md px-4 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
+            >
+              Restart
+            </button>
+            <button
+              ref={abandonEl}
+              type="button"
+              hidden
+              onClick={() => abandon.current()}
+              className="min-h-11 rounded-md px-4 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
+            >
+              Abandon lap
+            </button>
+            <button
+              ref={quitEl}
+              type="button"
+              hidden
+              onClick={() => quit.current()}
+              className="min-h-11 rounded-md px-4 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
+            >
+              Quit
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettings(true)}
+              className="min-h-11 rounded-md px-4 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
+            >
+              Settings
+            </button>
+            <button
+              type="button"
+              onClick={() => togglePause.current()}
+              className="min-h-11 rounded-md bg-paper px-4 font-semibold text-ink active:scale-[.98]"
+            >
+              Resume
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => restart.current()}
-            className="min-h-11 rounded-md px-4 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
-          >
-            Restart
-          </button>
-          <button
-            ref={abandonEl}
-            type="button"
-            hidden
-            onClick={() => abandon.current()}
-            className="min-h-11 rounded-md px-4 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
-          >
-            Abandon lap
-          </button>
-          <button
-            ref={quitEl}
-            type="button"
-            hidden
-            onClick={() => quit.current()}
-            className="min-h-11 rounded-md px-4 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
-          >
-            Quit
-          </button>
-          <button
-            type="button"
-            onClick={() => setSettings(true)}
-            className="min-h-11 rounded-md px-4 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
-          >
-            Settings
-          </button>
-          <button
-            type="button"
-            onClick={() => togglePause.current()}
-            className="min-h-11 rounded-md bg-paper px-4 font-semibold text-ink active:scale-[.98]"
-          >
-            Resume
-          </button>
+          {pauseRows.length > 0 && (
+            <table className="text-sm tabular-nums">
+              <thead className={label}>
+                <tr>
+                  <th className="pr-3 text-left font-normal">Pos</th>
+                  <th className="pr-3 text-left font-normal">Driver</th>
+                  <th className="pr-3 text-right font-normal">Stops</th>
+                  <th className="pr-3 text-left font-normal">Tyres</th>
+                  <th className="text-right font-normal">Best</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pauseRows.map((r, k) => (
+                  <tr key={r.id} className={r.id ? "" : "bg-lamp font-semibold"}>
+                    <td className="pr-3">{r.out ? "–" : k + 1}</td>
+                    <td className="pr-3">{r.code}</td>
+                    <td className="pr-3 text-right">{r.stops}</td>
+                    <td className="pr-3">
+                      <span
+                        className="flex gap-1 font-semibold"
+                        aria-label={r.stints
+                          .map((t, i) => `${TYRES[t].name}, ${r.laps[i]} laps`)
+                          .join(", then ")}
+                      >
+                        {r.stints.map((t, i) => (
+                          <span key={i} className={TYRE_INK[t]} aria-hidden>
+                            {letter(t)}
+                            <span className="text-xs font-normal text-soft">{r.laps[i]}</span>
+                          </span>
+                        ))}
+                      </span>
+                    </td>
+                    <td className="text-right">{r.best ? fmt(r.best) : DASH}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
 
         {settings && (
