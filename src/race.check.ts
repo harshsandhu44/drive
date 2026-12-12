@@ -1291,6 +1291,99 @@ const onTarmac = (r: Race["racers"][number]) =>
   run(worn, 120, () => w.puncture);
   assert.ok(w.puncture && w.flat === 2, `the worn-out tyre punctures (${w.flat})`);
 }
+// A hit from behind: the car behind is at fault and takes a time penalty, 5 s (10 s if it punctured
+// or put the other out), and its front wing breaks, or comes off in a big one; alongside it's a
+// racing incident. The next stop fits a new wing.
+{
+  const hit = (behind: number) => {
+    const race = incident([10, 11]);
+    const [a, b] = race.racers as [Race["racers"][number], Race["racers"][number]];
+    for (const r of race.racers) r.launch = Infinity;
+    const put = (r: typeof a, m: number, v: number) => {
+      const [x, y] = pointAt(m, 0);
+      Object.assign(r.car, { x, y, h: dirAt(m / LENGTH), v });
+      r.p = nearest(x, y).p;
+    };
+    put(a, 4000 - behind, 40);
+    put(b, 4000, 22);
+    run(race, DT);
+    return { race, a, b };
+  };
+  const { race, a, b } = hit(4);
+  assert.ok(
+    a.penalty === 5000 || a.penalty === 10000,
+    `the car behind is penalised (${a.penalty})`,
+  );
+  assert.equal(b.penalty, 0, "and the car ahead isn't");
+  assert.equal(a.frontWing, 0, "a big hit tears its front wing off");
+  assert.equal(b.frontWing, 1, "and the car ahead keeps its wing");
+  assert.ok(
+    race.msgs.some((m) => m.kind === "penalty" && /collision/.test(m.text)),
+    "it's called",
+  );
+  const before = a.penalty;
+  run(race, DT);
+  assert.equal(a.penalty, before, "one contact is one penalty");
+  const alongside = hit(1);
+  assert.equal(alongside.a.penalty + alongside.b.penalty, 0, "alongside is a racing incident");
+  const grip = (r: typeof a) => carGrip(race, r);
+  const whole = grip(b);
+  assert.ok(grip(a) < whole, "a missing wing costs grip");
+  // The stop fits a new one, a few seconds on.
+  [a.launch, b.launch] = [0, 0];
+  [a.stops, a.plan] = [[a.laps + 1], [a.tyre, "hard"]];
+  run(race, 600, () => a.stints.length > 1 && a.stop <= 0);
+  assert.equal(a.frontWing, 1, "the stop fits a new front wing");
+}
+// A shortcut: off the track and back on well further along, having covered little of it, is 5 s;
+// taking a place from a car that was ahead owes it back, and not giving it is 10 s instead. A trip
+// off that saves nothing, or one a hit caused, costs only the track limits.
+{
+  const cut = (mid: number, back: number, ahead = false) => {
+    const race = incident([10, 11]);
+    const [a, b] = race.racers as [Race["racers"][number], Race["racers"][number]];
+    for (const r of race.racers) r.launch = Infinity;
+    // Teleported cars keep their progress from before, so a jump counts as ground gained.
+    const put = (r: typeof a, m: number, lat: number, v: number, sync = false) => {
+      const [x, y] = pointAt(m, lat);
+      Object.assign(r.car, { x, y, h: dirAt(m / LENGTH), v });
+      if (sync) [r.p, r.dist] = [nearest(x, y).p, m];
+    };
+    put(a, 1200, 0, 50, true);
+    put(b, ahead ? 1250 : 800, 0, 20, true);
+    b.cap = 20;
+    run(race, DT);
+    put(a, 1210, HALF[0]! + 3, 50);
+    run(race, 0.1);
+    put(a, mid, HALF[0]! + 3, 50);
+    run(race, 0.1);
+    put(a, back, 0, 50);
+    run(race, 0.1);
+    [a.launch, b.launch] = [0, 0];
+    return { race, a, b };
+  };
+  const plain = cut(1230, 1270);
+  assert.equal(plain.a.penalty, 5000, `a shortcut is 5 s (${plain.a.penalty})`);
+  assert.equal(plain.a.owe, null, "with nothing taken to give back");
+  const nothing = cut(1230, 1232);
+  assert.equal(nothing.a.penalty, 0, "a trip off that saves nothing isn't a shortcut");
+  const pass = cut(1250, 1290, true);
+  assert.equal(pass.a.penalty, 0, "a place taken is owed, not yet punished");
+  assert.equal(pass.a.owe?.id, pass.b.id, "owed to the car it passed");
+  assert.ok(
+    pass.race.msgs.some((m) => /Give the position back/.test(m.text)),
+    "it's called",
+  );
+  pass.b.cap = 0;
+  run(pass.race, 12, () => pass.a.penalty > 0);
+  assert.equal(pass.a.penalty, 10000, `not given back is 10 s (${pass.a.penalty})`);
+  assert.equal(pass.a.owe, null, "and it's settled");
+  const ok = cut(1250, 1290, true);
+  ok.b.cap = 120;
+  Object.assign(ok.b.car, { v: 80 });
+  run(ok.race, 6, () => ok.a.owe === null);
+  assert.equal(ok.a.penalty, 0, "a place given back costs nothing");
+}
 // The undercut: a rival just in front that stops brings a car with its own stop due soon in the
 // lap after.
 {

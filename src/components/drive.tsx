@@ -858,6 +858,7 @@ export default function Drive() {
   const rcLabel = useRef<HTMLSpanElement>(null);
   const rcIcon = useRef<HTMLSpanElement>(null);
   const damageEl = useRef<HTMLSpanElement>(null);
+  const frontWingEl = useRef<HTMLSpanElement>(null);
   const rcText = useRef<HTMLSpanElement>(null);
 
   // Holding a touch control sets its flag; any press also hands the car to the touch controls.
@@ -1882,6 +1883,9 @@ export default function Drive() {
       const hurt = damageEl.current!;
       hurt.hidden = !me.damage;
       hurt.lastChild!.textContent = `${Math.round(me.damage * 100)}%`;
+      const fw = frontWingEl.current!;
+      fw.hidden = me.frontWing === 1;
+      fw.lastChild!.textContent = me.frontWing ? `${Math.round(me.frontWing * 100)}%` : "off";
       straightEl.current!.hidden = !me.straight;
       const sc = scEl.current!;
       const n = race.neutral?.kind;
@@ -2756,6 +2760,9 @@ export default function Drive() {
                 >
                   <Wrench className="size-3.5" />
                   <span />
+                </span>
+                <span ref={frontWingEl} hidden title="Front wing" className="text-accent">
+                  Wing <span />
                 </span>
               </div>
             </div>

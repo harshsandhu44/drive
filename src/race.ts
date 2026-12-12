@@ -178,6 +178,7 @@ const dryGrip = (race: Race, r: Racer) =>
   (1 - r.dirty) *
   tempGrip(r.temps) *
   (1 - r.damage) *
+  (1 - FW_GRIP * (1 - r.frontWing)) *
   (1 + race.rubber) *
   race.cars[team(race.seats, r.id >> 1)]!;
 // The water under a car, and at point i ahead of it on its line.
@@ -847,6 +848,19 @@ const CRASH = 50;
 const SMASH = 25;
 const DENT = 10;
 const DAMAGE = 0.15;
+// A front wing: the share of grip a missing one costs (about 2 s a lap, as 1 s is 2% of a car's
+// grip: PER_S), the speed (m/s) a hit has to cost it to hurt, the loss that tears it off, and the
+// seconds a new one adds to a stop. ponytail: a guess at F1's, a few seconds; tune by feel.
+const FW_GRIP = 0.04;
+const FW_HIT = 2;
+const FW_OFF = 12;
+const FW_FIX = 3;
+// Cutting a track: a trip off that saves this many seconds is a shortcut, and a position taken on
+// it is owed back by the end of the next braking zone or this long.
+const CUT = 0.3;
+const GIVE_BACK = 10000;
+// A time penalty for causing a collision: 5 s, or 10 s if the other car punctured or was put out.
+const FOUL = 5000;
 const LIMP_BRAKE = 6;
 // The worst grip the corner profiles go down to (track.ts).
 const MOST_WORN = 0.55;
@@ -918,6 +932,14 @@ export type Racer = {
   penalty: number;
   paid: number;
   touchT: number;
+  // When a car last caused a collision (so one contact is one penalty), and its front wing: 1 whole,
+  // 0 gone (a hit from behind breaks it, a stop fits a new one).
+  foulT: number;
+  frontWing: number;
+  // A trip off the track (see cutting): where it began, the ground covered, when, and who was ahead;
+  // and a place taken off it that's owed back: whose, until what distance, and from when.
+  cut: { from: number; driven: number; t: number; ahead: number[] } | null;
+  owe: { id: number; until: number; t: number } | null;
   // 2026 power: whether the wings are flat (Straight Mode); the battery (MJ), what it's harvested
   // this lap, and whether it's super clipping; Overtake Mode for the zone it was last eligible in
   // (null, ready, or on) and the lap its harvest bonus is for.
@@ -1146,6 +1168,10 @@ export function newRace(
       penalty: 0,
       paid: 0,
       touchT: -Infinity,
+      foulT: -Infinity,
+      frontWing: 1,
+      cut: null,
+      owe: null,
       straight: false,
       charge: CAP,
       harvested: 0,
@@ -1484,6 +1510,9 @@ export function aiInput(r: Racer, race: Race): Input {
     }
   // Held off the line, a legend backs off to the centreline's speed rather than run wide.
   if (held && !slip) want = Math.min(want, limitAt(at, paced));
+  // Giving a place back: easing off until its car's through.
+  const owed = r.owe && race.racers.find((o) => o.id === r.owe!.id);
+  if (owed && gap(owed) < 0) want = Math.min(want, owed.car.v - 3);
   want = Math.min(want, r.cap);
 
   const over = car.v > want;
@@ -1764,6 +1793,9 @@ function leave(race: Race, r: Racer, k: number) {
     charge: CAP,
     harvested: 0,
     damage: 0,
+    frontWing: 1,
+    cut: null,
+    owe: null,
     puncture: false,
     pace: s.pace[r.id]! * COOL,
   });
@@ -1943,7 +1975,14 @@ function pitStop(race: Race, r: Racer, dt: number) {
     car.v = 0;
     r.stop -= dt;
     if (r.stop <= 0) {
-      [r.life, r.served, r.boxCall, r.box, r.puncture] = [1, true, false, false, false];
+      [r.life, r.served, r.boxCall, r.box, r.puncture, r.frontWing] = [
+        1,
+        true,
+        false,
+        false,
+        false,
+        1,
+      ];
       r.temps = [COLD_T, COLD_T, COLD_T, COLD_T];
       [r.tyre, r.fit] = [r.fit ?? nextSet(race, r), null];
       r.stints.push(r.tyre);
@@ -1975,7 +2014,7 @@ function pitStop(race: Race, r: Racer, dt: number) {
   if (!wait && d < 0.25) {
     if (r.dist >= r.failAt) retire(race, r, r.fault);
     else {
-      r.stop = STOP + r.penalty / 1000;
+      r.stop = STOP + r.penalty / 1000 + (r.frontWing < 1 ? FW_FIX : 0);
       if (r.penalty)
         say(race, "penalty", r.id, `${r.penalty / 1000} s penalty served · ${code(race, r)}`);
       [r.paid, r.penalty] = [r.paid + r.penalty, 0];
@@ -2051,6 +2090,21 @@ const LINES = {
     (w: string) => `Tyre temps are high on the ${w}. Back out of the dirty air.`,
     (w: string) => `We're overheating the ${w}. Look after it for a lap.`,
   ],
+  collision: [
+    "That's a time penalty for the contact. Keep it clean.",
+    "Stewards have given you time for that. Let's put it behind us.",
+  ],
+  giveBack: [
+    (c: string) => `You gained that off track. Give the position back to ${c}, now.`,
+    (c: string) => `Let ${c} past. Give it back before the next braking zone or it's ten seconds.`,
+  ],
+  gaveBack: ["Position given back. Thank you.", "That's the place returned. Good."],
+  wing: ["Front wing's damaged. Mind the grip in the corners.", "We've got front wing damage."],
+  wingOff: [
+    "Your front wing's gone. We'll fit a new one at the stop.",
+    "Front wing has come off. Box when you can.",
+  ],
+  wingBox: ["Box this lap for a front wing.", "Box, box. New front wing."],
   damage: [
     "We've got damage. Car feel OK?",
     "Damage on the car. We'll keep an eye on it.",
@@ -2648,6 +2702,108 @@ function wake(race: Race, r: Racer) {
   r.dirty = DIRTY * Math.max(0, 1 - gap / DIRTY_M);
 }
 
+// Contact between cars: the one behind (not alongside, with the cars' centres over half a car
+// apart along the track) is at fault, a racing incident otherwise. It breaks its front wing, and
+// in a race it's a time penalty, double if the car ahead punctured or was put out. Not behind the
+// Safety Car or in the pit lane.
+function collision(race: Race, x: Racer, y: Racer, loss: number[], flat: boolean[]) {
+  if (!race.incidents) return;
+  const gap = (((x.p - y.p + 1.5) % 1) - 0.5) * race.track.LENGTH;
+  if (Math.abs(gap) < CAR_HALF_LENGTH) return;
+  const [rear, ahead, hit, was] = gap > 0 ? [y, x, loss[1]!, flat[0]!] : [x, y, loss[0]!, flat[1]!];
+  if (rear.pit || ahead.pit || rear.finish !== null) return;
+  if (hit > FW_HIT) rearWing(race, rear, hit);
+  if (race.session || race.laps === 1 || race.neutral || race.t - rear.foulT < 3000) return;
+  rear.foulT = race.t;
+  penalise(
+    race,
+    rear,
+    ahead.out || (ahead.puncture && !was) ? 2 * FOUL : FOUL,
+    "Causing a collision",
+  );
+  if (rear.id === 0) radio(race, pick(LINES.collision));
+}
+const penalise = (race: Race, r: Racer, add: number, why: string) => {
+  r.penalty += add;
+  say(race, "penalty", r.id, `${add / 1000} s time penalty · ${code(race, r)} · ${why}`);
+};
+// Where the next braking zone after `m` ends, in metres: past the one the car's in, to where the
+// speed limit stops falling.
+const brakingEnd = ({ LENGTH, atDist, limitAt }: Track, m: number) => {
+  const falling = (d: number) =>
+    limitAt(atDist((m + d + 10) % LENGTH), 1) < limitAt(atDist((m + d) % LENGTH), 1) - 0.5;
+  let d = 0;
+  while (d < LENGTH && falling(d)) d += 10;
+  while (d < LENGTH && !falling(d)) d += 10;
+  while (d < LENGTH && falling(d)) d += 10;
+  return m + d;
+};
+// Leaving the track and coming back (called each frame with whether all four wheels are off, in a
+// race, not behind the Safety Car or in the pit lane, and not when pushed off). The ground covered
+// against the track's own is a shortcut; one that saves CUT seconds, unless the track limits have
+// already cost time, is 5 s, or, if it took a place from a car that was ahead at the start, owes
+// that place back (see owing).
+function cutting(race: Race, r: Racer, off: boolean, dt: number) {
+  if (r.cut) r.cut.driven += dt * Math.abs(r.car.v);
+  if (off && !r.off) {
+    if (race.session || race.laps === 1 || race.neutral || r.pit || race.t - r.touchT <= 1000)
+      return;
+    const ahead = race.racers.filter((o) => o !== r && !o.out && !o.pit && o.dist > r.dist);
+    r.cut = { from: r.dist, driven: 0, t: race.t, ahead: ahead.map((o) => o.id) };
+  } else if (!off && r.off && r.cut) {
+    const { from, driven, t, ahead } = r.cut;
+    r.cut = null;
+    const secs = (race.t - t) / 1000;
+    if (r.finish !== null || race.neutral || !secs || !driven) return;
+    if ((r.dist - from - driven) / (driven / secs) < CUT || r.strikes >= 4) return;
+    const passed = race.racers
+      .filter((o) => ahead.includes(o.id) && !o.out && o.dist < r.dist)
+      .sort((a, b) => b.dist - a.dist)[0];
+    if (!passed) {
+      r.strikes--;
+      return penalise(race, r, FOUL, "Gaining an advantage off track");
+    }
+    const until =
+      brakingEnd(race.track, r.p * race.track.LENGTH) - r.p * race.track.LENGTH + r.dist;
+    r.owe = { id: passed.id, until, t: race.t };
+    say(race, "flag", r.id, `${code(race, r)} · Give the position back to ${code(race, passed)}`);
+    if (r.id === 0) radio(race, pick(LINES.giveBack)(code(race, passed)));
+  }
+}
+// A place owed back is given once the car has passed again (or is gone, or the Safety Car's out);
+// otherwise at the end of the next braking zone or GIVE_BACK ms the car takes 10 s instead.
+function owing(race: Race, r: Racer) {
+  if (!r.owe) return;
+  const o = race.racers.find((x) => x.id === r.owe!.id);
+  if (!o || o.out || o.dist > r.dist || race.neutral || r.finish !== null) {
+    if (o && !o.out && o.dist > r.dist && r.id === 0) radio(race, pick(LINES.gaveBack));
+    r.owe = null;
+  } else if (r.dist > r.owe.until || race.t - r.owe.t > GIVE_BACK) {
+    r.owe = null;
+    r.strikes--;
+    penalise(race, r, 2 * FOUL, "Gaining an advantage off track");
+  }
+}
+// A hit from behind took `hit` m/s off a car: its front wing's damaged, or torn off by a big one.
+// Over half gone, the team calls it in at the first chance, as for a puncture.
+function rearWing(race: Race, r: Racer, hit: number) {
+  if (r.out) return;
+  const was = r.frontWing;
+  r.frontWing = hit > FW_OFF ? 0 : Math.max(0, was - (hit - FW_HIT) / FW_OFF);
+  if (r.frontWing === was) return;
+  if (r.id === 0) radio(race, pick(r.frontWing ? LINES.wing : LINES.wingOff));
+  if (
+    r.frontWing >= 0.5 ||
+    race.session ||
+    r.puncture ||
+    r.pitting ||
+    r.pit ||
+    r.stops.some((n) => n > r.laps)
+  )
+    return;
+  [r.stops, r.plan] = [[firstChance(race, r)], [r.tyre, nextSet(race, r)]];
+  if (r.id === 0) boxCall(race, r, pick(LINES.wingBox));
+}
 // A hit that cost a car `loss` m/s: out of the race over `limit`, lasting damage over DENT, and car
 // to car it can puncture a tyre. Nudges queueing in the pit lane don't count.
 function impact(race: Race, r: Racer, loss: number, limit: number) {
@@ -3135,6 +3291,8 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
     const entry = s > PIT_IN && s < PIT_OUT + 30 && PIT_SIDE * lateral(car.x, car.y, p) > 0;
     const off = allFourOff(edge) && !entry && r.finish === null && r.lap.start !== null;
     if (off && !r.off && race.t - r.touchT > 1000) strike(race, r);
+    cutting(race, r, off, dt);
+    owing(race, r);
     r.off = off;
     // On a set near the cliff with no stop planned, the team calls you in anyway.
     const planned = r.stops.some((n) => n > r.laps);
@@ -3207,8 +3365,10 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
       const [vx, vy] = [x.car.v, y.car.v];
       if (!bump(x.car, y.car)) continue;
       x.touchT = y.touchT = race.t;
+      const flat = [x.puncture, y.puncture];
       impact(race, x, vx - x.car.v, SMASH);
       impact(race, y, vy - y.car.v, SMASH);
+      collision(race, x, y, [vx - x.car.v, vy - y.car.v], flat);
     }
   // Done once every car has taken the flag or is out, or, should one never get there, three
   // average laps after the winner.
