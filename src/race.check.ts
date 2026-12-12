@@ -9,6 +9,9 @@ import {
   deal,
   driver,
   withMate,
+  withTeam,
+  team,
+  identity,
   TIERS,
   carsOf,
   drawCars,
@@ -174,6 +177,25 @@ const BEST_CARS = carsOf(Array<number>(CARS / 2).fill(0));
   const mated = withMate(seats, 8);
   assert.equal(mated[1], 8, "Verstappen beside you");
   assert.equal(mated[seats.indexOf(8)], seats[1], "and your old teammate in his seat");
+  // A team change: its drivers come to car 0 (you take the first's seat, he goes to BMW), the
+  // identity swaps with BMW's, and everyone is still seated once.
+  const ferrari = withTeam(REAL, 5);
+  assert.equal(ferrari[0], 0, "you stay in car 0");
+  assert.equal(ferrari[1], 11, "its second driver is your teammate");
+  assert.equal(ferrari[10], 10, "its first driver went to BMW's old place");
+  assert.equal(ferrari[11], 1, "beside BMW's old teammate");
+  assert.deepEqual(
+    ferrari.slice(0, 22).sort((a, b) => a - b),
+    REAL,
+    "everyone seated once",
+  );
+  assert.equal(team(ferrari, 0), 5);
+  assert.equal(team(ferrari, 5), 0);
+  assert.equal(team(ferrari, 3), 3);
+  assert.equal(identity("pro", ferrari).teams[0], LEVELS.pro.teams[5]);
+  assert.equal(identity("pro", ferrari).teams[5], "BMW");
+  assert.equal(withMate(ferrari, 10)[1], 10, "withMate leaves the team alone");
+  assert.equal(withMate(ferrari, 10)[22], 5);
   const swap = withMate(REAL, 8);
   const rs = newRace(
     getTrack("monza"),

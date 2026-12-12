@@ -148,7 +148,7 @@ const dryGrip = (race: Race, r: Racer) =>
   tempGrip(r.temps) *
   (1 - r.damage) *
   (1 + race.rubber) *
-  race.cars[r.id >> 1]!;
+  race.cars[team(race.seats, r.id >> 1)]!;
 // The water under a car, and at point i ahead of it on its line.
 export const waterUnder = (race: Race, r: Racer) => {
   const w = race.weather;
@@ -448,15 +448,44 @@ export const deal = (rand = Math.random) => [
 ];
 export const withMate = (seats: number[], mate: number) => {
   const out = seats.slice();
-  const at = out.indexOf(mate);
+  const at = out.slice(0, CARS).indexOf(mate);
   if (at > 0) [out[1], out[at]] = [out[at]!, out[1]!];
   return out;
+};
+// Your team: car 0's identity (name, colours, livery, car) is the roster team in `seats[CARS]`
+// (BMW, 0, unless set), and BMW takes that team's old place. ponytail: it rides on the lineup, so
+// it's saved with a season and needs no signature of its own.
+export const team = (seats: number[], k: number) => {
+  const t = seats[CARS] ?? 0;
+  return k === 0 ? t : k === t ? 0 : k;
+};
+// Each car slot's team name, colour and livery in a lineup.
+export const identity = (lv: Level, seats: number[]) => {
+  const { teams, colors, liveries } = LEVELS[lv];
+  const by = <T>(xs: T[]) => xs.map((_, k) => xs[team(seats, k)]!);
+  return { teams: by(teams), colors: by(colors), liveries: by(liveries) };
+};
+// A lineup for `mine` (a roster team) from `seats`: its drivers, as dealt, come to car 0 and you
+// take the seat of the first, who goes to the team you left; `withMate` then picks your teammate.
+export const withTeam = (seats: number[], mine: number) => {
+  const out = seats.slice(0, CARS);
+  if (mine > 0) {
+    [out[0], out[1], out[2 * mine], out[2 * mine + 1]] = [
+      out[2 * mine]!,
+      out[2 * mine + 1]!,
+      out[0]!,
+      out[1]!,
+    ];
+    [out[0], out[2 * mine]] = [out[2 * mine]!, out[0]!];
+  }
+  return [...out, mine];
 };
 export const seated = (lv: Level, seats: number[], id: number) =>
   LEVELS[lv].drivers[seats[id] ?? id]!;
 export const driver = (race: Race, id: number) => seated(race.level, race.seats, id);
 // A car's colour: its team's.
-export const colorOf = (race: Race, id: number) => LEVELS[race.level].colors[id >> 1]!;
+export const colorOf = (race: Race, id: number) =>
+  LEVELS[race.level].colors[team(race.seats, id >> 1)]!;
 
 // The grid without qualifying, as driver ids front to back: the computer in roster order, then
 // your teammate, and you at the back.
@@ -1011,7 +1040,7 @@ export function newRace(
   // by awareness, from half for the most aware to one and a half for the least. Everyone lines up
   // in `grid`'s order.
   const { pace, slip } = LEVELS[lv];
-  const drivers = seats.map((k) => LEVELS[lv].drivers[k]!);
+  const drivers = seats.slice(0, CARS).map((k) => LEVELS[lv].drivers[k]!);
   const { HALF, LENGTH, atDist, dirAt, pointAt, ZONES } = track;
   // Every team reads the weather its own way, so with rain about they plan apart.
   const planFor = (water: number[] | null) => {
@@ -3026,7 +3055,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
       dt,
       onGrass(edge),
       g,
-      top * (1 - r.damage) * r.form * wingTop(r.wing) * race.cars[r.id >> 1]!,
+      top * (1 - r.damage) * r.form * wingTop(r.wing) * race.cars[team(race.seats, r.id >> 1)]!,
       drive,
     );
     r.slide = Math.abs(turn);

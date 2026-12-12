@@ -73,7 +73,9 @@ import {
   deal,
   REAL,
   seated,
+  identity,
   withMate,
+  withTeam,
   type Level,
   type Phase,
   type Race,
@@ -308,7 +310,7 @@ const RULES: [string, string][] = [
   ],
   [
     "Career",
-    `A season with BMW in one series, ${CALENDAR.length} rounds from ${trackName(CALENDAR[0]!)} to ${trackName(CALENDAR.at(-1)!)}, at the distance, qualifying and lineup you pick when it starts: the real one or everyone else shuffled into a random seat, and any driver as your teammate, swapping seats with the one you had. Drivers bring their ratings; the cars stay with their teams. Points as in F1 (the sprint's in a sprint season) for drivers and teams, ties split on countback. Qualify or not, race, or simulate either: the team drives your car at your level's pace. Restart any session; quit a race and it's a retirement. The season's saved as you go. Its tabs show every round's results, you against your teammate or any two drivers, your season, points round by round and who can still win the title; where a round can decide it, what each result does, and in the race, the title as it stands.`,
+    `A season with your team (BMW, or any other: you take the seat of one of its drivers, who goes to BMW) in one series, ${CALENDAR.length} rounds from ${trackName(CALENDAR[0]!)} to ${trackName(CALENDAR.at(-1)!)}, at the distance, qualifying and lineup you pick when it starts: the real one or everyone else shuffled into a random seat, and any driver as your teammate, swapping seats with the one you had. Drivers bring their ratings; the cars stay with their teams. Points as in F1 (the sprint's in a sprint season) for drivers and teams, ties split on countback. Qualify or not, race, or simulate either: the team drives your car at your level's pace. Restart any session; quit a race and it's a retirement. The season's saved as you go. Its tabs show every round's results, you against your teammate or any two drivers, your season, points round by round and who can still win the title; where a round can decide it, what each result does, and in the race, the title as it stands.`,
   ],
   [
     "Track limits",
@@ -422,9 +424,9 @@ type Career = {
 // A lineup pick: everyone else dealt a seat (null for the real lineup), and your teammate, both as
 // roster indices; for each level in a single race, and for a new season.
 const SEATS = "drive-seats";
-type Pick = { deal: number[] | null; mate: number };
+type Pick = { deal: number[] | null; mate: number; team?: number };
 const AS_LISTED: Pick = { deal: null, mate: 1 };
-const seatsOf = (p: Pick) => withMate(p.deal ?? REAL, p.mate);
+const seatsOf = (p: Pick) => withMate(withTeam(p.deal ?? REAL, p.team ?? 0), p.mate);
 // Who drives each car in the next session: the season's lineup in a career, otherwise the pick
 // for the level.
 const seatsFor = (on: boolean, c: Career | null, lv: Level, ps: Partial<Record<Level, Pick>>) =>
@@ -600,6 +602,26 @@ function Lineup(props: { lv: Level; pick: Pick; set: (p: Pick) => void }) {
         ]}
         pick={(v) => set({ ...pick, deal: v === "real" ? null : deal() })}
       />
+      <div className="mt-2 flex gap-2">
+        <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-soft">
+          Team
+          <select
+            value={pick.team ?? 0}
+            onChange={(e) => {
+              // Your teammate is the one of its two drivers you don't replace.
+              const team = +e.target.value;
+              set({ ...pick, team, mate: team ? (pick.deal ?? REAL)[2 * team + 1]! : 1 });
+            }}
+            className="min-h-11 min-w-0 flex-1 rounded-md bg-ink px-2 text-paper ring-1 ring-paper/25"
+          >
+            {teams.map((name, k) => (
+              <option key={name} value={k}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <div className="mt-2 flex gap-2">
         <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-soft">
           Teammate
@@ -1202,7 +1224,8 @@ export default function Drive() {
       [fast, shown, simming] = [0, -1, false];
       setTiming(null);
       posEl.current!.classList.remove("text-go");
-      scene?.paint(LEVELS[race.level].colors, LEVELS[race.level].liveries);
+      const { colors, liveries } = identity(race.level, race.seats);
+      scene?.paint(colors, liveries);
       phase = "grid";
       setGrid(true);
       pickWing(lineupRef.current === GRID ? track.WING : qualiWing.current);
@@ -2055,8 +2078,10 @@ export default function Drive() {
             {seated(career.series, career.seats ?? REAL, champs!.drivers[0]!.k).name}
           </span>
           , teams{" "}
-          <span className="text-paper">{LEVELS[career.series].teams[champs!.teams[0]!.k]}</span>.
-          You finished P{champs!.drivers.findIndex((r) => r.k === 0) + 1}.
+          <span className="text-paper">
+            {identity(career.series, career.seats ?? REAL).teams[champs!.teams[0]!.k]}
+          </span>
+          . You finished P{champs!.drivers.findIndex((r) => r.k === 0) + 1}.
         </p>
         {seasonOf(career)}
         <button
@@ -2073,7 +2098,7 @@ export default function Drive() {
       <>
         <p className="disp text-xl">New season</p>
         <p className={`${label} mt-1`}>
-          {calendar.length} rounds with BMW
+          {calendar.length} rounds with {identity(setup.series, seatsOf(setupPick)).teams[0]}
           {calendar.length > 0 && (
             <>
               , {trackName(calendar[0]!)} to {trackName(calendar.at(-1)!)}
@@ -2848,7 +2873,7 @@ export default function Drive() {
                     <span className="w-6 text-soft">{k + 1}</span>
                     <span
                       className="h-3 w-1 shrink-0 rounded-full"
-                      style={{ background: LEVELS[level].colors[r.id >> 1] }}
+                      style={{ background: identity(level, seats).colors[r.id >> 1] }}
                     />
                     <span className="font-semibold">{seated(level, seats, r.id).code}</span>
                     <span className="ml-auto text-xs text-soft">{PHASE_NAMES[r.phase]}</span>
@@ -3429,14 +3454,16 @@ export default function Drive() {
                               <span
                                 className="h-3 w-1 shrink-0 rounded-full ring-1 ring-paper/25"
                                 style={{
-                                  background: LEVELS[result.level].colors[r.id >> 1],
+                                  background: identity(result.level, result.seats).colors[
+                                    r.id >> 1
+                                  ],
                                 }}
                               />
                               <span className="font-semibold">{who.code}</span>
                               <span className="hidden truncate text-soft md:inline">
                                 {who.name}
                                 <span className="ml-2 text-xs text-soft/70">
-                                  {LEVELS[result.level].teams[r.id >> 1]}
+                                  {identity(result.level, result.seats).teams[r.id >> 1]}
                                 </span>
                               </span>
                               {r.penalty ? (

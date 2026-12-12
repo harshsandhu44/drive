@@ -1,7 +1,7 @@
 // A career season on the grid screen, in tabs: the standings, every round's results, you against
 // your teammate, your season, the title's outlook, points round by round, and any two drivers.
 import { useState } from "react";
-import { CARS, LEVELS, seated, standings, type Level, type Round } from "@/race";
+import { CARS, identity, seated, standings, type Level, type Round } from "@/race";
 import { fmt } from "@/track";
 import { gridIn, h2h, outlook, placeIn, pointsOf, progression, scenarios, season } from "@/season";
 
@@ -49,7 +49,8 @@ export function Season(props: SeasonProps) {
 }
 
 const codeOf = (series: Level, seats: number[], id: number) => seated(series, seats, id).code;
-const colorOf = (series: Level, id: number) => LEVELS[series].colors[id >> 1]!;
+const colorOf = (series: Level, seats: number[], id: number) =>
+  identity(series, seats).colors[id >> 1]!;
 const Swatch = ({ color }: { color: string }) => (
   <span className="h-3 w-1 shrink-0 rounded-full" style={{ background: color }} />
 );
@@ -82,7 +83,7 @@ function List(props: {
 }
 
 function Standings({ series, seats, rounds, sprints }: SeasonProps) {
-  const lv = LEVELS[series];
+  const who = identity(series, seats);
   const { drivers, teams } = standings(rounds, sprints);
   return (
     <div className="grid grid-cols-2 gap-3">
@@ -90,14 +91,14 @@ function Standings({ series, seats, rounds, sprints }: SeasonProps) {
         name="Drivers"
         rows={drivers}
         nameOf={(id) => codeOf(series, seats, id)}
-        color={(id) => colorOf(series, id)}
+        color={(id) => colorOf(series, seats, id)}
         mine={(id) => id === 0}
       />
       <List
         name="Teams"
         rows={teams}
-        nameOf={(k) => lv.teams[k]!}
-        color={(k) => lv.colors[k]!}
+        nameOf={(k) => who.teams[k]!}
+        color={(k) => who.colors[k]!}
         mine={(k) => k === 0}
       />
     </div>
@@ -144,7 +145,7 @@ function Results({ series, seats, rounds, calendar, sprints, trackName }: Season
               <tr key={id} className={id === 0 ? "bg-lamp" : ""}>
                 <td className={`sticky left-0 px-1 ${id === 0 ? "bg-lamp" : "bg-ink"}`}>
                   <span className="flex items-center gap-1.5">
-                    <Swatch color={colorOf(series, id)} />
+                    <Swatch color={colorOf(series, seats, id)} />
                     {codeOf(series, seats, id)}
                   </span>
                 </td>
@@ -203,7 +204,7 @@ function Classification({
         return (
           <li key={id} className={`flex items-center gap-2 px-1 py-0.5 ${id ? "" : "bg-lamp"}`}>
             <span className="w-5 text-soft">{k + 1}</span>
-            <Swatch color={colorOf(series, id)} />
+            <Swatch color={colorOf(series, seats, id)} />
             <span className="w-9 font-semibold">{codeOf(series, seats, id)}</span>
             {row && <span className="w-8 text-soft">P{row.grid}</span>}
             <span className="ml-auto">
@@ -270,7 +271,7 @@ function HeadToHead({
           {[a, b].map((id) => (
             <th key={id} className="w-16 text-right font-semibold text-paper">
               <span className="inline-flex items-center gap-1.5">
-                <Swatch color={colorOf(series, id)} />
+                <Swatch color={colorOf(series, seats, id)} />
                 {codeOf(series, seats, id)}
               </span>
             </th>
@@ -366,7 +367,7 @@ function Projections({ series, seats, rounds, calendar, sprints }: SeasonProps) 
             <tr key={r.k} className={r.k === 0 ? "bg-lamp" : ""}>
               <td>
                 <span className="flex items-center gap-1.5">
-                  <Swatch color={colorOf(series, r.k)} />
+                  <Swatch color={colorOf(series, seats, r.k)} />
                   {codeOf(series, seats, r.k)}
                 </span>
               </td>
@@ -476,7 +477,7 @@ function Chart({ series, seats, rounds, calendar, sprints }: SeasonProps) {
             <path
               d={d}
               fill="none"
-              stroke={colorOf(series, id)}
+              stroke={colorOf(series, seats, id)}
               strokeWidth={id === 0 ? 2.5 : 1.5}
               strokeDasharray={id & 1 ? "4 3" : undefined}
               strokeLinejoin="round"
