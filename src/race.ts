@@ -123,7 +123,7 @@ export const formOf = (seed: number, round: number, lv: Level) => {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const arc = drivers.map(() => 0);
-  let spike = arc.slice();
+  const spike = arc.slice();
   for (let n = 0; n <= round; n++)
     drivers.forEach((_, k) => {
       arc[k] = Math.max(-1, Math.min(1, ARC * arc[k]! + 0.6 * (2 * rand() - 1)));
