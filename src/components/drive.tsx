@@ -1420,7 +1420,9 @@ export default function Drive() {
       me.choice = null;
       if (race.laps > 1) {
         const k = planOptions(race).findIndex((p) => p.tyres.join() === gridPlanRef.current);
-        if (k >= 0) choosePlan(race, k);
+        // Plan A shows as picked until you click another, so it's yours too: kept to, and the
+        // team asks before leaving it.
+        choosePlan(race, Math.max(0, k));
       }
       drawBoard();
       launch();
