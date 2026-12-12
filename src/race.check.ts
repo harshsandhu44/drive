@@ -1374,8 +1374,9 @@ const onTarmac = (r: Race["racers"][number]) =>
     pass.race.msgs.some((m) => /Give the position back/.test(m.text)),
     "it's called",
   );
-  pass.b.cap = 0;
-  run(pass.race, 12, () => pass.a.penalty > 0);
+  // Three corners on, it hasn't given the place back.
+  pass.a.dist = pass.a.owe!.until + 1;
+  run(pass.race, DT);
   assert.equal(pass.a.penalty, 10000, `not given back is 10 s (${pass.a.penalty})`);
   assert.equal(pass.a.owe, null, "and it's settled");
   const ok = cut(1250, 1290, true);

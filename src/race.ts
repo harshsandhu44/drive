@@ -856,9 +856,9 @@ const FW_HIT = 2;
 const FW_OFF = 12;
 const FW_FIX = 3;
 // Cutting a track: a trip off that saves this many seconds is a shortcut, and a position taken on
-// it is owed back by the end of the next braking zone or this long.
+// it is owed back within this many corners.
 const CUT = 0.3;
-const GIVE_BACK = 10000;
+const GIVE_CORNERS = 3;
 // A time penalty for causing a collision: 5 s, or 10 s if the other car punctured or was put out.
 const FOUL = 5000;
 const LIMP_BRAKE = 6;
@@ -2096,7 +2096,7 @@ const LINES = {
   ],
   giveBack: [
     (c: string) => `You gained that off track. Give the position back to ${c}, now.`,
-    (c: string) => `Let ${c} past. Give it back before the next braking zone or it's ten seconds.`,
+    (c: string) => `Let ${c} past. Give it back within three corners or it's ten seconds.`,
   ],
   gaveBack: ["Position given back. Thank you.", "That's the place returned. Good."],
   wing: ["Front wing's damaged. Mind the grip in the corners.", "We've got front wing damage."],
@@ -2727,17 +2727,9 @@ const penalise = (race: Race, r: Racer, add: number, why: string) => {
   r.penalty += add;
   say(race, "penalty", r.id, `${add / 1000} s time penalty · ${code(race, r)} · ${why}`);
 };
-// Where the next braking zone after `m` ends, in metres: past the one the car's in, to where the
-// speed limit stops falling.
-const brakingEnd = ({ LENGTH, atDist, limitAt }: Track, m: number) => {
-  const falling = (d: number) =>
-    limitAt(atDist((m + d + 10) % LENGTH), 1) < limitAt(atDist((m + d) % LENGTH), 1) - 0.5;
-  let d = 0;
-  while (d < LENGTH && falling(d)) d += 10;
-  while (d < LENGTH && !falling(d)) d += 10;
-  while (d < LENGTH && falling(d)) d += 10;
-  return m + d;
-};
+// How far ahead of `m` (metres) the `n`th corner from there is.
+const cornersEnd = ({ CORNERS, LENGTH }: Track, m: number, n: number) =>
+  CORNERS.map((c) => (c.at - m + LENGTH) % LENGTH).sort((a, b) => a - b)[n - 1]!;
 // Leaving the track and coming back (called each frame with whether all four wheels are off, in a
 // race, not behind the Safety Car or in the pit lane, and not when pushed off). The ground covered
 // against the track's own is a shortcut; one that saves CUT seconds, unless the track limits have
@@ -2763,22 +2755,21 @@ function cutting(race: Race, r: Racer, off: boolean, dt: number) {
       r.strikes--;
       return penalise(race, r, FOUL, "Gaining an advantage off track");
     }
-    const until =
-      brakingEnd(race.track, r.p * race.track.LENGTH) - r.p * race.track.LENGTH + r.dist;
+    const until = r.dist + cornersEnd(race.track, r.p * race.track.LENGTH, GIVE_CORNERS);
     r.owe = { id: passed.id, until, t: race.t };
     say(race, "flag", r.id, `${code(race, r)} · Give the position back to ${code(race, passed)}`);
     if (r.id === 0) radio(race, pick(LINES.giveBack)(code(race, passed)));
   }
 }
 // A place owed back is given once the car has passed again (or is gone, or the Safety Car's out);
-// otherwise at the end of the next braking zone or GIVE_BACK ms the car takes 10 s instead.
+// otherwise, once it's through GIVE_CORNERS corners, the car takes 10 s instead.
 function owing(race: Race, r: Racer) {
   if (!r.owe) return;
   const o = race.racers.find((x) => x.id === r.owe!.id);
   if (!o || o.out || o.dist > r.dist || race.neutral || r.finish !== null) {
     if (o && !o.out && o.dist > r.dist && r.id === 0) radio(race, pick(LINES.gaveBack));
     r.owe = null;
-  } else if (r.dist > r.owe.until || race.t - r.owe.t > GIVE_BACK) {
+  } else if (r.dist > r.owe.until) {
     r.owe = null;
     r.strikes--;
     penalise(race, r, 2 * FOUL, "Gaining an advantage off track");
