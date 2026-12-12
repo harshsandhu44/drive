@@ -1,6 +1,6 @@
 // Self-check for a season's numbers. Run: node src/season.check.ts
 import assert from "node:assert/strict";
-import { CARS, type Round } from "./race.ts";
+import { CARS, LEVELS, formOf, type Round } from "./race.ts";
 import { champion, decidable, h2h, outlook, progression, scenarios, season } from "./season.ts";
 
 // A round finishing in `first` then everyone else by id, with `none` out.
@@ -48,4 +48,48 @@ assert.ok(!decidable(two, false, 3), "not with three to go");
 const rest = [...Array(CARS).keys()].filter((id) => id !== 9 && id !== 10);
 const tie = champion(two, round([9, 10], rest), false, 1);
 assert.equal(tie, 2, "2 and 3 tied on points and places: the lower index first");
+
+// Pro's form: drawn from the season's seed so a round repeats, none below pro, and enough that who
+// is quickest changes across a season. The proxy is rating plus form, a round's best driver.
+{
+  const { drivers } = LEVELS.pro;
+  assert.deepEqual(formOf(7, 5, "pro"), formOf(7, 5, "pro"), "the same seed and round repeat");
+  assert.notDeepEqual(formOf(7, 5, "pro"), formOf(7, 6, "pro"), "each round differs");
+  assert.ok(
+    formOf(7, 5, "legends").every((f) => f === 0),
+    "no form outside pro",
+  );
+  const wins = new Map<string, number>();
+  let top = 0;
+  const swing = (code: string) => {
+    const k = drivers.findIndex((d) => d.code === code);
+    const fs = [...Array(300).keys()].map((n) => formOf(n, 10, "pro")[k]!);
+    return Math.max(...fs.map(Math.abs));
+  };
+  assert.ok(swing("LIN") > swing("HAM"), "a high potential swings further than a veteran");
+  assert.ok(swing("LIN") <= 9, "and not past 9 rating points");
+  const SEASONS = 100;
+  const ROUNDS = 21;
+  for (let n = 0; n < SEASONS; n++)
+    for (let r = 0; r < ROUNDS; r++) {
+      const f = formOf(n, r, "pro");
+      const best = drivers.reduce(
+        (b, d, k) => (k && d.pace + f[k]! > b.v ? { k, v: d.pace + f[k]! } : b),
+        { k: 0, v: -Infinity },
+      ).k;
+      wins.set(drivers[best]!.code, (wins.get(drivers[best]!.code) ?? 0) + 1);
+      top++;
+    }
+  const share = [...wins.values()].sort((a, b) => b - a);
+  console.log(
+    "season: pro's quickest driver a round",
+    [...wins]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([c, w]) => `${c} ${Math.round((100 * w) / top)}%`)
+      .join(", "),
+  );
+  assert.ok(wins.size >= 6, "at least six drivers are quickest in some round");
+  assert.ok((share[0]! + share[1]!) / top < 0.7, "no two drivers take the rest of the rounds");
+}
 console.log("season: ok");

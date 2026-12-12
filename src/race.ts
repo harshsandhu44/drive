@@ -65,6 +65,8 @@ export const lapsOf = ({ share }: (typeof DISTANCES)[number], track: Track) =>
 // Season Pack); EA rates no F2 or F3 drivers, so theirs are 100 less their championship place.
 // Aggression, 0-99, is how likely a driver is to press on with a pass into a braking zone rather
 // than give it up; 50 unless set. ponytail: set by eye, from reputation, for a few; the rest are 50.
+// Potential, 0-99 (50 unless set), is how far a Pro driver's form swings over a season (see formOf):
+// a rookie on the rise, like Antonelli, can climb or fall a long way, a veteran stays near his rating.
 // Legends is the world champions: every multiple champion, plus Mansell, Hunt, Rosberg and
 // Räikkönen, at the team each is best known for. Their pace is their best season in
 // f1-analysis.com's model as a share of the best anyone had managed by then, as its scores grow
@@ -103,6 +105,35 @@ export const drawCars = (lv: Level, rand = Math.random) =>
         )
       : Array<number>(CARS / 2).fill(0),
   );
+// Pro's form: rating points added to each driver's pace in a round of a season. A driver's form
+// drifts round to round (ARC of it carries on), with a smaller spike of its own each weekend, both
+// scaled by his potential, so who's quickest changes over a season without the cars' tiers
+// changing. Drawn from the season's seed, so a round repeats. By roster index; none below pro.
+// ponytail: a rating point is guessed at 0.2 s a lap (unmeasured), so a driver moves at most about 1.8 s; tune by
+// the share of titles the top two take (season.check.ts).
+const ARC = 0.7;
+export const formOf = (seed: number, round: number, lv: Level) => {
+  const { drivers } = LEVELS[lv];
+  if (lv !== "pro") return drivers.map(() => 0);
+  let s = seed >>> 0;
+  const rand = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const arc = drivers.map(() => 0);
+  let spike = arc.slice();
+  for (let n = 0; n <= round; n++)
+    drivers.forEach((_, k) => {
+      arc[k] = Math.max(-1, Math.min(1, ARC * arc[k]! + 0.6 * (2 * rand() - 1)));
+      spike[k] = 0.4 * (2 * rand() - 1);
+    });
+  return drivers.map(({ potential }, k) => {
+    const form = Math.max(-1, Math.min(1, arc[k]! + spike[k]!));
+    return form * (3 + (6 * potential) / 99);
+  });
+};
 // How far under its limit (m/s) a legend has to be to pull out and pass.
 const PASS = 15;
 // A computer car's form, drawn fresh each lap: up to this share either side of its pace and top
@@ -181,6 +212,7 @@ type Seat = [
   aware?: number,
   titles?: number,
   aggression?: number,
+  potential?: number,
 ];
 // A car's paint (scene.ts draws the layouts): a base colour, a second and a stripe, and for BMW's
 // M stripes a third. F1's are each team's by eye; the rest are made from the team's colour.
@@ -229,13 +261,14 @@ const level = (
     ),
     drivers: all
       .flatMap(([, , a, b]) => [a, b])
-      .map(([code, name, pace, aware = pace, titles = 0, aggression = 50]) => ({
+      .map(([code, name, pace, aware = pace, titles = 0, aggression = 50, potential = 50]) => ({
         code,
         name,
         pace,
         aware,
         titles,
         aggression,
+        potential,
       })),
   };
 };
@@ -313,7 +346,7 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
       [
         "Mercedes",
         "#27f4d2",
-        ["ANT", "Kimi Antonelli", 93, 77, 1],
+        ["ANT", "Kimi Antonelli", 93, 77, 1, 50, 95],
         ["RUS", "George Russell", 92, 93],
         ["fade", "#c3c8cc", "#121416", "#27f4d2"],
       ],
@@ -335,14 +368,14 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
         "Red Bull",
         "#1e41ff",
         ["VER", "Max Verstappen", 97, 82, 4, 85],
-        ["HAD", "Isack Hadjar", 87, 82],
+        ["HAD", "Isack Hadjar", 87, 82, 0, 50, 85],
         ["nose", "#1e2a5e", "#d71e28", "#ffcc00"],
       ],
       [
         "Racing Bulls",
         "#6692ff",
         ["LAW", "Liam Lawson", 81, 74],
-        ["LIN", "Arvid Lindblad", 78, 66],
+        ["LIN", "Arvid Lindblad", 78, 66, 0, 50, 90],
         ["fade", "#f2f2ef", "#1634cc", "#d71e28"],
       ],
       [
@@ -363,7 +396,7 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
         "Audi",
         "#4a4f55",
         ["HUL", "Nico Hülkenberg", 85, 85, 0, 35],
-        ["BOR", "Gabriel Bortoleto", 82, 77],
+        ["BOR", "Gabriel Bortoleto", 82, 77, 0, 50, 80],
         ["fade", "#a7abb0", "#141414", "#f50537"],
       ],
       [
@@ -1035,12 +1068,14 @@ export function newRace(
   cars = drawCars(lv, rand),
   seats = REAL,
   weather: Weather | null = null,
+  form: number[] = [],
 ): Race {
   // Computer paces spread across the level's range by pace rating, and mistakes around its rate
   // by awareness, from half for the most aware to one and a half for the least. Everyone lines up
   // in `grid`'s order.
   const { pace, slip } = LEVELS[lv];
-  const drivers = seats.slice(0, CARS).map((k) => LEVELS[lv].drivers[k]!);
+  const roster = seats.slice(0, CARS).map((k) => LEVELS[lv].drivers[k]!);
+  const drivers = roster.map((d, id) => ({ ...d, pace: d.pace + (form[seats[id]!] ?? 0) }));
   const { HALF, LENGTH, atDist, dirAt, pointAt, ZONES } = track;
   // Every team reads the weather its own way, so with rain about they plan apart.
   const planFor = (water: number[] | null) => {
@@ -1058,7 +1093,7 @@ export function newRace(
     }
     return reads.get(team)!;
   };
-  const ai = drivers.slice(1);
+  const ai = roster.slice(1);
   const spread = (k: "pace" | "aware", id: number) => {
     const xs = ai.map((d) => d[k]);
     const [lo, hi] = [Math.min(...xs), Math.max(...xs)];
@@ -1094,7 +1129,8 @@ export function newRace(
       pace:
         id === 0
           ? pace[0]
-          : (pace[1] + (pace[0] - pace[1]) * spread("pace", id)) * titled(drivers[id]!.titles),
+          : (pace[1] + (pace[0] - pace[1]) * Math.min(1, Math.max(0, spread("pace", id)))) *
+            titled(drivers[id]!.titles),
       stops: strat.at,
       plan: planned,
       pitting: false,
@@ -1471,6 +1507,7 @@ export function newQuali(
   cars = drawCars(lv, rand),
   seats = REAL,
   weather: Weather | null = null,
+  form: number[] = [],
 ): Race[] {
   const { LENGTH, atDist, dirAt, limitAt, pointAt } = track;
   const m = -RUN_UP;
@@ -1479,7 +1516,7 @@ export function newQuali(
   // race runs.
   const tyre = weather ? quickest(meanWater(weather)) : "soft";
   return [...Array(CARS).keys()].map((id) => {
-    const race = newRace(track, GRID, rand, "soft", lv, 1, false, cars, seats, weather);
+    const race = newRace(track, GRID, rand, "soft", lv, 1, false, cars, seats, weather, form);
     race.passenger = id > 0;
     const r = race.racers[id]!;
     const [x, y] = pointAt(m, 0);
@@ -1624,8 +1661,9 @@ export function newSession(
   auto = false,
   seats = REAL,
   weather: Weather | null = null,
+  form: number[] = [],
 ) {
-  const race = newRace(track, GRID, rand, "soft", lv, 1, true, cars, seats, weather);
+  const race = newRace(track, GRID, rand, "soft", lv, 1, true, cars, seats, weather, form);
   const ids = race.racers.map((r) => r.id);
   const wet = !!weather && (weather.cells.length > 0 || weather.any);
   const allocation = [...Array<Tyre>(SETS).fill("soft"), ...(wet ? WET_SETS : [])];

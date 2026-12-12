@@ -73,6 +73,7 @@ import {
   deal,
   REAL,
   seated,
+  formOf,
   identity,
   withMate,
   withTeam,
@@ -418,6 +419,8 @@ type Career = {
   full: boolean;
   rounds: Round[];
   calendar?: string[];
+  // Pro's form (see formOf) is drawn from this, so a season's drivers keep their ups and downs.
+  seed?: number;
   // Who drives each car all season (see REAL; the real lineup if saved before seasons kept one).
   seats?: number[];
 };
@@ -1187,6 +1190,13 @@ export default function Drive() {
 
     const seatsNow = () =>
       seatsFor(inCareerRef.current, careerRef.current, levelRef.current, picksRef.current);
+    // Pro's form this round of a season.
+    const formNow = () => {
+      const c = careerRef.current;
+      return inCareerRef.current && c?.seed !== undefined
+        ? formOf(c.seed, c.rounds.length, levelRef.current)
+        : undefined;
+    };
     // The race's weather: after qualifying, what it left, the same again on a restart; or a new
     // draw, over the race and the qualifying it may yet have. ponytail: an average lap by the
     // length, near enough for how far ahead to draw the rain.
@@ -1215,6 +1225,7 @@ export default function Drive() {
         lineupRef.current === GRID ? undefined : weekend,
         seatsNow(),
         raceSky(raceLaps),
+        formNow(),
       );
       setGridRain(teamWater(race, 0));
       setGridSky(skyRead(race));
@@ -1354,7 +1365,7 @@ export default function Drive() {
       if (fullRef.current) return session();
       // The weekend's weather runs from here into the race.
       [sky, carried] = [race.weather, null];
-      quali = newQuali(track, levelRef.current, Math.random, undefined, seatsNow(), sky);
+      quali = newQuali(track, levelRef.current, Math.random, undefined, seatsNow(), sky, formNow());
       race = quali[0]!;
       weekend = race.cars;
       qualiWing.current = wingRef.current;
@@ -1368,7 +1379,16 @@ export default function Drive() {
     // Full qualifying: no lights, you start in the garage.
     const session = () => {
       [sky, carried] = [race.weather, null];
-      race = newSession(track, levelRef.current, Math.random, undefined, simming, seatsNow(), sky);
+      race = newSession(
+        track,
+        levelRef.current,
+        Math.random,
+        undefined,
+        simming,
+        seatsNow(),
+        sky,
+        formNow(),
+      );
       weekend = race.cars;
       qualiWing.current = wingRef.current;
       [race.racers[0]!.wing, race.racers[0]!.nextWing] = [wingRef.current, wingRef.current];
@@ -2152,7 +2172,13 @@ export default function Drive() {
           autoFocus
           disabled={!calendar.length}
           onClick={() => {
-            const c = { ...setup, calendar, seats: seatsOf(setupPick), rounds: [] };
+            const c = {
+              ...setup,
+              calendar,
+              seed: Math.floor(Math.random() * 2 ** 31),
+              seats: seatsOf(setupPick),
+              rounds: [],
+            };
             saveCareer(c);
             enterRound(c, trackId);
           }}
