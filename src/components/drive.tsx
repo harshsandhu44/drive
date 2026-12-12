@@ -26,6 +26,8 @@ import {
   CAP,
   CARS,
   CHATTER,
+  choosePlan,
+  reply,
   CORNERS,
   DISTANCES,
   GRID,
@@ -282,7 +284,10 @@ const CONTROLS: [string[], string][] = [
   [["Space"], "Overtake"],
   [["C"], "Boost"],
   [["G"], "Recharge"],
-  [["B"], "Box (team driving)"],
+  [["V"], "Next plan"],
+  [["Y"], "Tyres are gone"],
+  [["U"], "Stay out"],
+  [["B"], "Box"],
   [["E"], "Team drives"],
   [["F"], "Skip (team driving)"],
   [["P"], "Pause"],
@@ -1030,7 +1035,17 @@ export default function Drive() {
           return drawBoard();
         }
         if (e.key === "[" || e.key === "]") return fitWing.current(e.key === "]" ? 1 : -1);
-        if (l === "b") return boxIt.current();
+        if (l === "b")
+          return teamDriving(race, race.racers[0]!) ? boxIt.current() : reply(race, "box");
+        if (l === "y") return reply(race, "tyres");
+        if (l === "u") return reply(race, "stay");
+        if (l === "v") {
+          const me = race.racers[0]!;
+          const at = me.options.findIndex(
+            (o) => o.tyres.join() === (me.offer?.tyres ?? me.choice)?.join(),
+          );
+          return choosePlan(race, me.offer ? at : (at + 1) % (me.options.length || 1));
+        }
         if (l === "e") return autoIt.current();
         if (l === "g") return void (race.racers[0]!.recharge = !race.racers[0]!.recharge);
         if (l === "f") return ffIt.current();

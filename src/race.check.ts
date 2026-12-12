@@ -51,6 +51,8 @@ import {
   toggleTeam,
   CAP,
   softLaps,
+  choosePlan,
+  reply,
   deployKw,
   nextSegment,
   sessionGrid,
@@ -522,6 +524,39 @@ for (const laps of [8, 13, 18, 27])
     }
     assert.ok(me.finish !== null && (me.sets.at(-1) ?? 0) <= laps - 2, `${laps} laps: no late stop`);
   }
+// The pit wall: up to three plans of different shapes, the one you choose kept to; stay out
+// takes this lap's stop off, box asks for one, and neither calls you in too late.
+{
+  const race = newRace(monza, GRID, seeded(4), "medium", "pro", 20);
+  const me = race.racers[0]!;
+  race.auto = true;
+  const to = (lap: number) => {
+    for (let f = 0; f < 3000 / DT && me.laps < lap; f++) tick(race, still, DT);
+    assert.equal(me.laps, lap);
+  };
+  to(2);
+  const shapes = me.options.map((p) => p.tyres.join());
+  assert.ok(shapes.length > 1 && shapes.length <= 3, `plans to pick from (${shapes})`);
+  assert.equal(new Set(shapes).size, shapes.length, "each a different shape");
+  choosePlan(race, 1);
+  assert.equal(me.plan.join(), shapes[1], "the chosen plan is the one run");
+  to(3);
+  assert.equal(me.plan.join(), shapes[1], "and kept at the line");
+  reply(race, "box");
+  assert.ok(me.boxCall && me.stops[0]! <= 5, `box calls you in (${me.stops})`);
+  reply(race, "stay");
+  assert.ok(!me.boxCall && !me.stops.includes(me.laps + 1), "stay out takes it back");
+  to(19);
+  me.boxCall = false;
+  reply(race, "box");
+  assert.ok(!me.boxCall, "no stop on the last lap");
+  assert.ok(
+    race.log.some((m) => m.lap >= 19 && /too late|not enough/i.test(m.text)),
+    "and you're told why",
+  );
+  const lines = race.log.map((m) => m.text);
+  assert.ok(lines.length > 0, "the radio keeps a log");
+}
 // The team's plan for you starts on the set you pick.
 for (const t of ["soft", "medium", "hard"] as const)
   assert.equal(teamPlan(10, monza, t).tyres[0], t, `the team plans a race on ${t}s`);

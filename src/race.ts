@@ -705,7 +705,7 @@ const TWO_STOP_WEAR = 1.15;
 const OPEN_BIAS = 0.002;
 const FINISH_BIAS = 0.004;
 export const softLaps = (laps: number) => Math.max(2, Math.round(laps * SOFT_SHARE));
-type Plan = { at: number[]; tyres: Tyre[]; cost: number };
+export type Plan = { at: number[]; tyres: Tyre[]; cost: number };
 type Now = {
   from: number;
   first: number;
@@ -1024,6 +1024,16 @@ export type Racer = {
   boxCall: boolean;
   box: boolean;
   stay: boolean;
+  // You and the pit wall: the best plan of each shape from the last look, cheapest first; the
+  // compounds of the plan you've chosen (null: the team's best); the better one it's suggesting;
+  // the lap you've said stay out until, and the lap you've asked to box on; and the stop lap the
+  // radio's last told you about.
+  options: Plan[];
+  choice: Tyre[] | null;
+  offer: Plan | null;
+  hold: number;
+  asked: number;
+  told: number;
   // You: whether the team has driven any of this lap, so it can't be your record.
   teamLap: boolean;
   // In the lane with no stop planned on this visit: a computer car that strayed in, or any car
@@ -1068,6 +1078,8 @@ export type Msg = {
   text: string;
   at?: number;
   chatter?: boolean;
+  // Jumps the queue ahead of anything not urgent.
+  urgent?: boolean;
 };
 export const CHATTER = 4000;
 
@@ -1084,6 +1096,8 @@ export type Race = {
   cps: number[];
   done: boolean;
   msgs: Msg[];
+  // Every radio call to you, with your lap, for the pit wall's log.
+  log: { lap: number; text: string }[];
   fastest: { id: number; ms: number } | null;
   // The quickest clean time through each sector by anyone, 0 until someone sets one.
   sectors: number[];
@@ -1245,6 +1259,12 @@ export function newRace(
       slide: 0,
       boxCall: false,
       stay: false,
+      options: [],
+      choice: null,
+      offer: null,
+      hold: 0,
+      asked: 0,
+      told: 0,
       teamLap: false,
       box: false,
       through: false,
@@ -1286,6 +1306,7 @@ export function newRace(
     cps: [],
     done: false,
     msgs: [],
+    log: [],
     fastest: null,
     sectors: [0, 0, 0],
     crossed: ZONES.map(() => -Infinity),
@@ -2042,6 +2063,8 @@ function pitStop(race: Race, r: Racer, dt: number) {
       r.temps = [COLD_T, COLD_T, COLD_T, COLD_T];
       [r.tyre, r.fit] = [r.fit ?? nextSet(race, r), null];
       r.stints.push(r.tyre);
+      r.choice = r.choice?.[1] === r.tyre ? r.choice.slice(1) : null;
+      [r.offer, r.asked, r.told] = [null, 0, 0];
       // A box before the line: the in-lap was on the old set, as F1 counts a stint.
       r.sets.push(r.laps + (race.track.signed(r.p) < 0 ? 1 : 0));
       [r.set, r.wear, r.wing] = [r.laps, [1, 1, 1, 1], r.nextWing];
@@ -2085,11 +2108,40 @@ const code = (race: Race, r: Racer) => driver(race, r.id).code;
 // Your race engineer. Every call has a few ways of saying it, picked with Math.random so the
 // radio never touches the race's dice. Praise is straight; sarcasm is earned: track limits after
 // the first, spins, lost places, slow laps and a long time last.
-const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]!;
-const radio = (race: Race, text: string, chatter = false) =>
-  race.msgs.push({ kind: "radio", id: 0, text, at: race.t, chatter });
+const said = new WeakMap<object, number>();
+// Never the same line twice running.
+const pick = <T>(xs: T[]) => {
+  const last = said.get(xs) ?? -1;
+  let k = Math.floor(Math.random() * (xs.length - (last >= 0 && xs.length > 1 ? 1 : 0)));
+  if (last >= 0 && xs.length > 1 && k >= last) k++;
+  said.set(xs, k);
+  return xs[k]!;
+};
+const radio = (race: Race, text: string, chatter = false, urgent = false) => {
+  race.log.push({ lap: (race.racers.find((r) => r.id === 0)?.laps ?? 0) + 1, text });
+  const msg: Msg = { kind: "radio", id: 0, text, at: race.t, chatter, urgent };
+  if (!urgent) return void race.msgs.push(msg);
+  const k = race.msgs.findIndex((m) => !m.urgent);
+  race.msgs.splice(k < 0 ? race.msgs.length : k, 0, msg);
+};
 const cap = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
 const LINES = {
+  soon: ["Box in two laps.", "Two laps, then box.", "We stop in two laps."],
+  stayOut: ["Stay out, stay out. Plan's changed.", "Negative box. Stay out."],
+  suggest: (letter: string) => [
+    `Plan ${letter} looks quicker now. Your call.`,
+    `We'd go plan ${letter}. Confirm if you want it.`,
+  ],
+  planned: (letter: string) => [`Copy, plan ${letter}.`, `Understood, going plan ${letter}.`],
+  planGone: ["That plan's gone. We're on our best one.", "Can't run that plan now. Switching."],
+  asked: ["Copy, box this lap.", "Understood. Box, box."],
+  staying: ["Copy, staying out.", "Understood, stay out."],
+  tooLate: [
+    "Negative, not enough laps to get it back. Stay out.",
+    "Too late to stop now. Bring it home.",
+  ],
+  noChange: ["Copy, we see it. Stay with them for now.", "Understood. Not yet, look after them."],
+  second: ["Reminder, we still need a second compound.", "Don't forget, one stop to make yet."],
   box: [
     "Box this lap.",
     "Box, box.",
@@ -2528,6 +2580,21 @@ export function trend(ahead: boolean, then: number, now: number, laps: number) {
 
 // The tyre that's worn most.
 const worst = (r: Racer) => CORNERS[r.wear.indexOf(Math.min(...r.wear))]!;
+// Word ahead of the stop, at the line: two laps' notice, a stay-out if a stop you were told of
+// has gone, and at half distance the second compound you still owe.
+function stopCalls(race: Race, r: Racer) {
+  const next = r.stops.find((n) => n > r.laps);
+  if (r.told > r.laps && !r.stops.includes(r.told)) {
+    radio(race, pick(LINES.stayOut), false, true);
+    [r.told, r.boxCall, r.fit] = [0, false, null];
+  }
+  if (next === r.laps + 3 && r.told !== next) {
+    r.told = next;
+    radio(race, pick(LINES.soon));
+  }
+  if (!sprint(race.laps) && !legalSets(r.stints) && r.laps === Math.ceil(race.laps / 2))
+    radio(race, pick(LINES.second));
+}
 // The first lap a car can stop at the end of: this one while the pit entry's still ahead.
 const firstChance = (race: Race, r: Racer) => {
   const s = race.track.signed(r.p);
@@ -2548,13 +2615,14 @@ const nowOf = (race: Race, r: Racer, first: number, cheap: number) => ({
 // (always, for you) or that one can't be run any more. Returns whether it now stops at the first
 // chance.
 function replan(race: Race, r: Racer, cheap = 1) {
-  const first = firstChance(race, r);
+  const first = Math.max(firstChance(race, r), r.hold + 1);
   const water = teamWater(race, r.id >> 1, r.laps);
   const k = r.stops.findIndex((n) => n >= first);
   const mine = (k < 0 ? [] : r.stops.slice(k)).join();
   const sets = [r.tyre, ...(k < 0 ? [] : r.plan.slice(k + 1))].join();
   let best: Plan | null = null;
   let cost = Infinity;
+  const shapes = new Map<string, Plan>();
   walkPlans(
     race.laps,
     race.track,
@@ -2562,13 +2630,115 @@ function replan(race: Race, r: Racer, cheap = 1) {
     (p) => {
       if (!best || p.cost < best.cost) best = p;
       if (p.at.join() === mine && p.tyres.join() === sets) cost = p.cost;
+      if (!r.id) keepShape(shapes, p);
     },
     water,
   );
-  const pick = best as Plan | null;
-  if (pick && pick.cost < cost - (r.id ? CALL[race.level] : 0))
+  let pick = best as Plan | null;
+  if (!r.id && pick) pick = weigh(race, r, shapes, pick);
+  // Your chosen plan is kept to, even as its stop laps move.
+  if (pick && (r.choice || pick.cost < cost - (r.id ? CALL[race.level] : 0)))
     [r.stops, r.plan] = [pick.at, pick.tyres];
   return r.stops.includes(first);
+}
+// The cheapest plan of each shape (the compounds it runs, in order).
+const keepShape = (shapes: Map<string, Plan>, p: Plan) => {
+  const key = p.tyres.join();
+  const was = shapes.get(key);
+  if (!was || p.cost < was.cost) shapes.set(key, p);
+};
+// Plans A, B and C: the three cheapest shapes, the chosen one among them.
+const PLANS = "ABC";
+const listPlans = (r: Racer, shapes: Map<string, Plan>) => {
+  const top = [...shapes.values()].sort((a, b) => a.cost - b.cost).slice(0, PLANS.length);
+  const mine = r.choice && shapes.get(r.choice.join());
+  if (mine && !top.includes(mine)) top[top.length - 1] = mine;
+  return top;
+};
+export const planName = (k: number) => PLANS[k]!;
+// Seconds plan `p` gives away to the best of your options.
+export const planLoss = (race: Race, p: Plan) =>
+  ((p.cost - (race.racers.find((r) => r.id === 0)!.options[0]?.cost ?? p.cost)) * lapMs(race)) /
+  1000;
+// How much of a lap your chosen plan may give away before the wall suggests another.
+const SWITCH = 0.08;
+// Which plan your car runs: the one you chose while it's close to the best, else the team asks
+// (or, driving for you, switches).
+function weigh(race: Race, r: Racer, shapes: Map<string, Plan>, best: Plan) {
+  r.options = listPlans(r, shapes);
+  const mine = r.choice && shapes.get(r.choice.join());
+  if (!r.choice) return best;
+  if (mine && mine.cost - best.cost <= SWITCH) {
+    r.offer = null;
+    return mine;
+  }
+  if (!mine || race.auto || race.sim) {
+    if (!mine) radio(race, pick(LINES.planGone), false, true);
+    r.choice = mine ? best.tyres : null;
+    return best;
+  }
+  if (r.offer?.tyres.join() !== best.tyres.join()) {
+    const k = r.options.findIndex((p) => p.tyres.join() === best.tyres.join());
+    radio(race, pick(LINES.suggest(planName(Math.max(0, k)))), false, true);
+  }
+  r.offer = best;
+  return mine;
+}
+// Your options as the race stands, for the pit wall, without changing the plan (see replan, which
+// keeps them up to date at the line).
+export function planOptions(race: Race) {
+  const r = race.racers.find((r) => r.id === 0)!;
+  const shapes = new Map<string, Plan>();
+  walkPlans(
+    race.laps,
+    race.track,
+    race.t ? nowOf(race, r, firstChance(race, r), 1) : null,
+    (p) => {
+      if (race.t || p.tyres[0] === r.tyre) keepShape(shapes, p);
+    },
+    teamWater(race, 0, r.laps),
+  );
+  r.options = listPlans(r, shapes);
+  return r.options;
+}
+// Choosing plan k of your options (or taking the one suggested).
+export function choosePlan(race: Race, k: number) {
+  const r = race.racers.find((r) => r.id === 0);
+  const p = r?.options[k];
+  if (!r || !p || r.pit || r.out || r.finish !== null) return;
+  [r.choice, r.offer, r.stops, r.plan, r.hold, r.asked] = [p.tyres, null, p.at, p.tyres, 0, 0];
+  [r.boxCall, r.fit] = [false, null];
+  radio(race, pick(LINES.planned(planName(k))), false, true);
+  if (race.t && p.at.includes(firstChance(race, r))) boxCall(race, r, pick(LINES.box));
+}
+// What you tell the pit wall: your tyres are gone (it weighs them more worn than it reads), you
+// want to box (it won't, this late, without damage), or you're staying out.
+export function reply(race: Race, say: "tyres" | "box" | "stay") {
+  const r = race.racers.find((r) => r.id === 0);
+  if (!r || r.pit || r.out || r.finish !== null || race.session || !race.t) return;
+  if (say === "stay") {
+    [r.hold, r.asked, r.boxCall, r.box, r.fit] = [firstChance(race, r), 0, false, false, null];
+    [r.choice, r.offer, r.stay, r.told] = [null, null, !!race.auto, 0];
+    [r.stops, r.plan] = [[], [r.tyre]];
+    replan(race, r);
+    return radio(race, pick(LINES.staying), false, true);
+  }
+  if (!worthStopping(race, r) && !r.puncture && r.frontWing >= 1)
+    return radio(race, pick(LINES.tooLate), false, true);
+  if (say === "box") {
+    const first = firstChance(race, r);
+    [r.hold, r.choice, r.offer] = [0, null, null];
+    r.fit = nextSet(race, r);
+    [r.stops, r.plan, r.asked] = [[first], [r.tyre, r.fit], first];
+    if (teamDriving(race, r)) r.box = true;
+    return boxCall(race, r, pick(LINES.asked), true);
+  }
+  const life = r.life;
+  r.life = Math.max(CLIFF_AT / 2, life - 0.2);
+  const stop = replan(race, r);
+  r.life = life;
+  if (stop) boxCall(race, r, pick(LINES.box));
+  else radio(race, pick(LINES.noChange), false, true);
 }
 // The set for a stop now: the next in the best plan that stops here, or this late in the race,
 // a compound the car hasn't run yet. In the sprint, the quickest set to the flag.
@@ -2650,8 +2820,9 @@ function boxCall(race: Race, r: Racer, why: string, urgent = false) {
   r.fit ??= (k >= 0 && r.plan[k + 1]) || nextSet(race, r);
   r.boxCall = true;
   r.stay = false;
+  r.told = firstChance(race, r);
   const owed = r.penalty ? ` ${r.penalty / 1000} seconds to serve first.` : "";
-  radio(race, `${why} ${TYRES[r.fit].name} ready.${owed}`);
+  radio(race, `${why} ${TYRES[r.fit].name} ready.${owed}`, false, true);
 }
 
 // One more excursion: the lap's deleted (lapTick does that), and in a race the third brings the
@@ -3353,7 +3524,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
     const planned = r.stops.some((n) => n > r.laps);
     // Not in the sprint: the set's to last to the flag.
     const cliff = r.life < CLIFF_AT + 0.05 && !sprint(race.laps);
-    if (r.id === 0 && cliff && !r.boxCall && !planned && r.finish === null)
+    if (r.id === 0 && cliff && !r.boxCall && !planned && r.laps >= r.hold && r.finish === null)
       boxCall(race, r, pick(LINES.cliff));
     // Into the lane without the call: the team still has a set out.
     if (r.id === 0 && r.pit && !r.served && r.fit === null) {
@@ -3386,7 +3557,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
       // the lap you're to stop.
       if (r.finish === null && !race.session && !failed && !r.puncture && !r.pitting) {
         if (r.id && race.weather?.cells.length) race.planning.push(r);
-        else replan(race, r);
+        else if (r.id || r.laps >= r.asked) replan(race, r);
         if (r.id) cover(race, r);
         else if (r.stops.includes(r.laps + 1))
           boxCall(
@@ -3396,6 +3567,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
               ? pick(LINES.compound)
               : pick(LINES.box),
           );
+        if (!r.id) stopCalls(race, r);
       }
     }
     if (race.session) timeLap(race, r, split, unstarted && r.lap.start !== null);
