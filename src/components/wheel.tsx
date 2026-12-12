@@ -64,13 +64,17 @@ export function Wheel({
   race: current,
   power,
   tyres,
+  wing,
 }: {
   ref: Ref<WheelHandle>;
   race: () => Race | null;
   power: ReactNode;
   tyres: ReactNode;
+  wing: ReactNode;
 }) {
   const [page, setPage] = useState(0);
+  // On a phone the pages are shut until a tab (or Q) opens one; the same tab shuts it again.
+  const [open, setOpen] = useState(false);
   const [view, setView] = useState(EMPTY);
   const last = useRef("");
   const show = (race: Race) => {
@@ -83,7 +87,10 @@ export function Wheel({
   };
   useImperativeHandle(ref, () => ({
     update: show,
-    next: () => setPage((p) => (p + 1) % PAGES.length),
+    next: () => {
+      setOpen(true);
+      setPage((p) => (p + 1) % PAGES.length);
+    },
   }));
   const act = (f: (race: Race) => void) => () => {
     const race = current();
@@ -102,45 +109,57 @@ export function Wheel({
             type="button"
             role="tab"
             aria-selected={page === i}
-            onClick={() => setPage(i)}
+            onClick={() => {
+              setOpen(!open || page !== i);
+              setPage(i);
+            }}
             className="min-h-8 border-b-2 border-transparent text-[11px] text-soft aria-selected:border-accent aria-selected:text-paper"
           >
             {name}
           </button>
         ))}
       </div>
-      <div role="tabpanel" hidden={page !== 0} className="mt-1.5 flex flex-col gap-1">
-        <Plans view={view} pick={(i) => act((race) => choosePlan(race, i))()} />
-        <p className="text-xs text-soft">
-          {view.stop === null ? "No stop planned" : `Box at the end of lap ${view.stop}`}
-        </p>
-      </div>
-      <div role="tabpanel" hidden={page !== 1} className="mt-1.5">
-        {power}
-      </div>
-      <div role="tabpanel" hidden={page !== 2} className="mt-1.5">
-        {tyres}
-      </div>
-      <div role="tabpanel" hidden={page !== 3} className="mt-1.5 flex flex-col gap-1.5">
-        <ol className="flex max-h-24 flex-col gap-1 overflow-y-auto text-xs leading-snug">
-          {view.log.map((m, i) => (
-            <li key={`${m.lap}-${i}`} className={i ? "text-soft" : "text-paper"}>
-              <span className="tabular-nums">L{m.lap}</span> {m.text}
-            </li>
-          ))}
-          {!view.log.length && <li className="text-soft">Radio&apos;s quiet.</li>}
-        </ol>
-        <div className="grid grid-cols-3 gap-1">
-          <button type="button" className={key} onClick={act((r) => reply(r, "tyres"))}>
-            Tyres gone
-          </button>
-          <button type="button" className={key} onClick={act((r) => reply(r, "box"))}>
-            Box me
-          </button>
-          <button type="button" className={key} onClick={act((r) => reply(r, "stay"))}>
-            Stay out
-          </button>
+      <div
+        className={
+          open
+            ? "short:absolute short:right-full short:bottom-0 short:mr-1 short:max-h-48 short:w-60 short:overflow-y-auto short:bg-ink short:p-2 short:ring-1 short:ring-paper/15"
+            : "small:hidden"
+        }
+      >
+        <div role="tabpanel" hidden={page !== 0} className="mt-1.5 flex flex-col gap-1">
+          <Plans view={view} pick={(i) => act((race) => choosePlan(race, i))()} />
+          <p className="text-xs text-soft">
+            {view.stop === null ? "No stop planned" : `Box at the end of lap ${view.stop}`}
+          </p>
         </div>
+        <div role="tabpanel" hidden={page !== 1} className="mt-1.5">
+          {power}
+        </div>
+        <div role="tabpanel" hidden={page !== 2} className="mt-1.5">
+          {tyres}
+        </div>
+        <div role="tabpanel" hidden={page !== 3} className="mt-1.5 flex flex-col gap-1.5">
+          <ol className="flex max-h-24 flex-col gap-1 overflow-y-auto text-xs leading-snug">
+            {view.log.map((m, i) => (
+              <li key={`${m.lap}-${i}`} className={i ? "text-soft" : "text-paper"}>
+                <span className="tabular-nums">L{m.lap}</span> {m.text}
+              </li>
+            ))}
+            {!view.log.length && <li className="text-soft">Radio&apos;s quiet.</li>}
+          </ol>
+          <div className="grid grid-cols-3 gap-1">
+            <button type="button" className={key} onClick={act((r) => reply(r, "tyres"))}>
+              Tyres gone
+            </button>
+            <button type="button" className={key} onClick={act((r) => reply(r, "box"))}>
+              Box me
+            </button>
+            <button type="button" className={key} onClick={act((r) => reply(r, "stay"))}>
+              Stay out
+            </button>
+          </div>
+        </div>
+        {wing}
       </div>
     </div>
   );

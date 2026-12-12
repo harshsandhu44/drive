@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/* A phone either way up: too little room for the wheel's pages, which fold away until asked for. */
+/* A laptop: the wheel's dial shrinks to leave the timing above it in view. */
+@custom-variant mid (@media (max-height: 900px));
+/* A phone on its side: the wheel shrinks and moves in beside the brake. */
+@custom-variant short (@media (max-height: 520px));
+@custom-variant small {
+  @media (max-width: 640px) {
+    @slot;
+  }
+  @media (max-height: 520px) {
+    @slot;
+  }
+}
+
 /* Phone ≤640, tablet 641–1023, desktop ≥1024: the design's own cuts, written phone-first. */
 @theme {
   --breakpoint-*: initial;

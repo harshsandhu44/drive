@@ -339,9 +339,9 @@ const PAD: ["left" | "right", string, string][] = [
 const padKey =
   "pointer-events-auto grid h-16 min-w-16 touch-none place-items-center rounded-lg bg-ink/70 text-2xl text-paper ring-1 ring-paper/25 select-none active:bg-lamp";
 const kbd = "rounded-sm bg-lamp px-1.5 py-0.5 text-xs font-semibold text-paper";
-const panel = "rounded-lg bg-ink/90 text-paper tabular-nums ring-1 ring-paper/15";
+const panel = "rounded-lg bg-ink/90 text-paper ring-1 ring-paper/15";
 // The HUD's panels, pit-wall style: square, dark and edged with a hairline.
-const hud = "bg-ink/85 text-paper tabular-nums ring-1 ring-paper/15 backdrop-blur-sm";
+const hud = "bg-ink/85 text-paper ring-1 ring-paper/15 backdrop-blur-sm";
 const chip = "flex items-center gap-1 rounded-sm px-1.5 py-0.5";
 // A sector's colour, as its time and the bar under it.
 const SECTOR_INK = { fl: "text-fl", pb: "text-go", slow: "text-slow", bad: "text-red", "": "" };
@@ -2370,7 +2370,7 @@ export default function Drive() {
             className={`${hud} px-2.5 py-1 text-xs text-paper empty:hidden md:hidden`}
           />
 
-          <div ref={towerEl} className={`${hud} hidden w-56 py-1 text-sm md:block`}>
+          <div ref={towerEl} className={`${hud} hidden w-56 py-1 text-sm tabular-nums md:block`}>
             {Array.from({ length: CARS }, (_, k) => (
               <div
                 key={k}
@@ -2685,7 +2685,7 @@ export default function Drive() {
 
         {/* Top right: the map, and under it your lap, sectors and times, small. */}
         <div
-          className={`${hud} pointer-events-none absolute top-2 right-2 flex flex-col p-2 transition-opacity duration-300 md:top-3 md:right-3 md:p-3 ${shown}`}
+          className={`${hud} pointer-events-none absolute top-2 right-2 flex flex-col p-2 tabular-nums transition-opacity duration-300 md:top-3 md:right-3 md:p-3 ${shown}`}
         >
           <canvas ref={map} className={`block self-center ${MAPS[mapSize]}`} />
           <div className="mt-2 min-w-36 text-xs text-soft md:text-[13px]">
@@ -2736,7 +2736,7 @@ export default function Drive() {
         {/* The car, F1 TV's onboard way: the status pills over a slab with the rev strip, the gear
             between throttle (left) and brake (right) arcs, the speed, then tyres and battery. */}
         <div
-          className={`pointer-events-none absolute right-2 bottom-2 flex flex-col items-end gap-1.5 transition-opacity duration-300 pointer-coarse:bottom-20 md:right-3 md:bottom-3 md:pointer-coarse:bottom-21 ${shown}`}
+          className={`pointer-events-none absolute right-2 bottom-2 flex flex-col items-end gap-1.5 transition-opacity duration-300 pointer-coarse:bottom-20 md:right-3 md:bottom-3 md:pointer-coarse:bottom-21 short:pointer-coarse:right-32 short:pointer-coarse:bottom-2 short:z-10 ${shown}`}
         >
           <div className="flex h-6 items-center gap-1 text-xs font-semibold tracking-wide uppercase">
             <span ref={limiterEl} hidden className={`${chip} bg-slow text-ink`}>
@@ -2780,7 +2780,9 @@ export default function Drive() {
               Blue
             </span>
           </div>
-          <div className={`${hud} w-48 py-2.5 pr-2.5 pl-5 md:w-60 md:py-3.5 md:pr-3.5 md:pl-6`}>
+          <div
+            className={`${hud} relative w-48 py-2.5 pr-2.5 pl-5 md:w-60 md:py-3.5 md:pr-3.5 md:pl-6 short:py-1.5`}
+          >
             <div className="flex gap-0.5" aria-hidden>
               {Array.from({ length: REVS }, (_, k) => (
                 <span
@@ -2802,7 +2804,11 @@ export default function Drive() {
               </span>
             </div>
             <div className="relative mt-1.5">
-              <svg viewBox="0 10 200 112" className="block w-full" aria-hidden>
+              <svg
+                viewBox="0 10 200 112"
+                className="block w-full mid:h-20 short:invisible short:h-10"
+                aria-hidden
+              >
                 <g fill="none" strokeWidth="7">
                   <path d={THR_ARC} className="stroke-paper/15" />
                   <path d={BRK_ARC} className="stroke-paper/15" />
@@ -2824,8 +2830,11 @@ export default function Drive() {
                   />
                 </g>
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center pt-2">
-                <span ref={gearEl} className="disp text-[48px] leading-none md:text-[56px]">
+              <div className="absolute inset-0 flex flex-col items-center justify-center pt-2 short:flex-row short:items-baseline short:gap-3 short:pt-0">
+                <span
+                  ref={gearEl}
+                  className="disp text-[48px] leading-none md:text-[56px] mid:text-[40px] short:text-[32px]"
+                >
                   1
                 </span>
                 <span className="mt-1 flex items-baseline gap-1">
@@ -2845,6 +2854,34 @@ export default function Drive() {
             <Wheel
               ref={wheel}
               race={() => raceNow.current()}
+              wing={
+                <div
+                  ref={wingWrap}
+                  hidden
+                  className="pointer-events-auto mt-2 flex items-center gap-1.5"
+                >
+                  <span className="mr-auto text-xs whitespace-nowrap text-soft">Next wing</span>
+                  <button
+                    type="button"
+                    aria-label="Less wing"
+                    onClick={() => fitWing.current(-1)}
+                    className="h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25"
+                  >
+                    −
+                  </button>
+                  <span ref={wingNext} className="w-9 text-center text-sm font-semibold">
+                    W3
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="More wing"
+                    onClick={() => fitWing.current(1)}
+                    className="h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25"
+                  >
+                    +
+                  </button>
+                </div>
+              }
               power={
                 <>
                   <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 text-xs text-soft">
@@ -2974,32 +3011,6 @@ export default function Drive() {
                 </>
               }
             />
-            <div
-              ref={wingWrap}
-              hidden
-              className="pointer-events-auto mt-2 flex items-center gap-1.5"
-            >
-              <span className="mr-auto text-xs whitespace-nowrap text-soft">Next wing</span>
-              <button
-                type="button"
-                aria-label="Less wing"
-                onClick={() => fitWing.current(-1)}
-                className="h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25"
-              >
-                −
-              </button>
-              <span ref={wingNext} className="w-9 text-center text-sm font-semibold">
-                W3
-              </span>
-              <button
-                type="button"
-                aria-label="More wing"
-                onClick={() => fitWing.current(1)}
-                className="h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25"
-              >
-                +
-              </button>
-            </div>
             <div className="pointer-events-auto mt-2 grid grid-cols-2 gap-1">
               <button
                 type="button"
@@ -3311,9 +3322,9 @@ export default function Drive() {
                               levelRef.current = l;
                               regrid.current();
                             }}
-                            className={`min-w-0 rounded-md px-1 py-2.5 text-left ring-1 active:scale-[.98] ${level === l ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+                            className={`rounded-md p-2.5 text-left ring-1 active:scale-[.98] ${level === l ? "bg-lamp ring-paper" : "ring-paper/25"}`}
                           >
-                            <span className="block text-[11px] font-semibold">{name}</span>
+                            <span className="block text-[13px] font-semibold">{name}</span>
                             <span className="block text-xs text-soft">{field}</span>
                           </button>
                         ))}
