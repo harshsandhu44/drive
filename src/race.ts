@@ -544,7 +544,8 @@ const gridAt = (slot: number) => -10 - 8 * slot;
 // under braking and the rears on the throttle, the same on average, so a set's life (and grip) is
 // the four's average. A set fresh from the pits is cold, short of COLD of its grip until it has warmed
 // up over a share of a lap, softs quickest. ponytail: tuned in race.check.ts to F1's gaps, a soft
-// about 0.8 s a lap quicker than a medium at Monza and a hard 0.5 s slower; these are the knobs.
+// about 0.7 s a lap quicker than a medium at Monza and a hard 0.35 s slower, and so that the
+// quickest dry race is usually mediums then hards with softs close behind; these are the knobs.
 const DEG = 0.1;
 const CLIFF = 0.3;
 export const CLIFF_AT = 0.25;
@@ -553,7 +554,7 @@ const COLD = 0.1;
 const SPRINT_WEAR = 10;
 // ponytail: qualifying's lap wears as the shortest race did when pole was tuned (race.check.ts
 // POLE), a soft losing about two fifths of its life.
-const QUALI_WEAR = 4.25;
+const QUALI_WEAR = 8.7;
 // How much likelier a mistake on soaked tarmac, on top of the driver's rate.
 const WET_SLIP = 3;
 const LOAD = 0.5;
@@ -579,8 +580,8 @@ export const TYRES: Record<
   }
 > = {
   soft: {
-    grip: 1.04,
-    last: 0.41,
+    grip: 1.035,
+    last: 0.2,
     warm: 0.3,
     hot: 1.15,
     kind: "slick",
@@ -599,8 +600,8 @@ export const TYRES: Record<
     name: "Mediums",
   },
   hard: {
-    grip: 0.975,
-    last: 0.94,
+    grip: 0.983,
+    last: 1.4,
     warm: 0.7,
     hot: 0.9,
     kind: "slick",
@@ -698,17 +699,6 @@ const aiWing = (track: Track, lv: Level, id: number) => {
 // 25 laps a stop is only weighed every few laps (and at the first chance, and where one's already
 // planned), so a long race's search stays the size of a 25-lap one.
 const IN_HAND = 0.05;
-// How teams really run a dry Grand Prix, on top of the cheapest sum: mediums to start, hards to
-// finish (a plan that doesn't is charged OPEN_BIAS or FINISH_BIAS a race lap), one stint on softs
-// for SOFT_SHARE of the race at most (laps past that on the set you're on cost SOFT_OVER each), and
-// a second stop only where tyres wear fast. ponytail: tuned by the compound mix race.check.ts
-// asks for; these are the knobs.
-const SOFT_SHARE = 0.25;
-const SOFT_OVER = 0.05;
-const TWO_STOP_WEAR = 1.15;
-const OPEN_BIAS = 0.002;
-const FINISH_BIAS = 0.004;
-export const softLaps = (laps: number) => Math.max(2, Math.round(laps * SOFT_SHARE));
 export type Plan = { at: number[]; tyres: Tyre[]; cost: number };
 type Now = {
   from: number;
@@ -718,8 +708,6 @@ type Now = {
   used: Tyre[];
   cheap: number;
   keep: number[];
-  // Laps already run on the set.
-  age: number;
 };
 // With rain to plan for, `water` is the team's read of each lap's water (see teamWater): a lap costs
 // its grip on that water and the heat that water would leave the tyre at, and wears at that water's
@@ -761,49 +749,23 @@ function walkPlans(
       costs = [...Array(laps + 1).keys()].map((m) => run(t, 1, m, water ? start : 0));
       table.set(key, costs);
     }
-    return t === "soft" && !sprint(laps) && n > softLaps(laps) ? Infinity : costs[n]!;
+    return costs[n]!;
   };
   const used = now?.used ?? [];
-  // The sprint plans no stop and needs no second compound, unless it rains. A dry race has one
-  // stop, two on a track hard on tyres, with one more under a Safety Car or VSC, or when the set
-  // won't make the flag or the rules still want another compound. Rain opens it to three.
+  // The sprint plans no stop and needs no second compound, unless it rains. Otherwise a team
+  // takes whatever's quickest, up to two stops, with one more when the rain has it on a third set.
   const done = Math.max(0, used.length - 1);
-  const stuck =
-    !!now &&
-    (now.cheap < 1 ||
-      !legalSets(used) ||
-      run(now.tyre, now.life, laps - now.from, now.from) === Infinity);
-  const budget = track.WEAR >= TWO_STOP_WEAR ? 2 : 1;
-  const more =
-    sprint(laps) && !water
-      ? 0
-      : Math.min(2, 3 - done, water ? 2 : Math.max(budget - done, stuck ? 1 : 0));
-  const dry = !water || water.every((w) => !w);
-  const bias = (tyres: Tyre[]) =>
-    !dry || sprint(laps)
-      ? 0
-      : laps *
-        ((!now && tyres[0] !== "medium" ? OPEN_BIAS : 0) +
-          (tyres.at(-1) !== "hard" ? FINISH_BIAS : 0));
-  // The set on the car for n more laps, softs dearer past their share.
-  const stay = (n: number) =>
-    run(now!.tyre, now!.life, n, now!.from) +
-    (now!.tyre === "soft" && !sprint(laps)
-      ? SOFT_OVER * Math.max(0, now!.age + n - softLaps(laps))
-      : 0);
-  // And only one stint of the race on softs.
-  const legal = (sets: Tyre[]) =>
-    sprint(laps) ||
-    (legalSets([...used, ...sets]) &&
-      [...used, ...sets.slice(now ? 1 : 0)].filter((t) => t === "soft").length <= 1);
+  const more = sprint(laps) && !water ? 0 : Math.min(2, 3 - done);
+  // The set on the car for n more laps.
+  const stay = (n: number) => run(now!.tyre, now!.life, n, now!.from);
+  const legal = (sets: Tyre[]) => sprint(laps) || legalSets([...used, ...sets]);
   const every = Math.ceil(laps / (water ? 12 : 25));
   const weigh = (n: number) => n % every === 0 || n === now?.first || !!now?.keep.includes(n);
   // New sets from the end of lap `done`, after `at` stops so far.
   const walk = (done: number, at: number[], tyres: Tyre[], cost: number) => {
     for (const t of pool) {
       const all = [...tyres, t];
-      if (legal(all))
-        visit({ at, tyres: all, cost: cost + fresh(t, done, laps - done) + bias(all) });
+      if (legal(all)) visit({ at, tyres: all, cost: cost + fresh(t, done, laps - done) });
       if (at.length < more)
         for (let n = 2; n <= laps - done - 2; n++)
           if (weigh(done + n))
@@ -812,7 +774,7 @@ function walkPlans(
   };
   if (!now) return walk(0, [], [], 0);
   const { from, first, tyre, cheap } = now;
-  if (legal([tyre])) visit({ at: [], tyres: [tyre], cost: stay(laps - from) + bias([tyre]) });
+  if (legal([tyre])) visit({ at: [], tyres: [tyre], cost: stay(laps - from) });
   for (let end = Math.max(first, from); more > 0 && end <= laps - 2; end++) {
     if (!weigh(end)) continue;
     const stop = STOP_LAPS * (end === first ? cheap : 1);
@@ -1045,6 +1007,8 @@ export type Racer = {
   // radio's last told you about.
   options: Plan[];
   choice: Tyre[] | null;
+  // The set you've picked for your next stop, over any the team has out.
+  own: Tyre | null;
   offer: Plan | null;
   hold: number;
   asked: number;
@@ -1290,6 +1254,7 @@ export function newRace(
       stay: false,
       options: [],
       choice: null,
+      own: null,
       offer: null,
       hold: 0,
       asked: 0,
@@ -2138,6 +2103,7 @@ function pitStop(race: Race, r: Racer, dt: number) {
       r.temps = [COLD_T, COLD_T, COLD_T, COLD_T];
       [r.tyre, r.fit] = [r.fit ?? nextSet(race, r), null];
       r.stints.push(r.tyre);
+      r.own = null;
       r.choice = r.choice?.[1] === r.tyre ? r.choice.slice(1) : null;
       [r.offer, r.asked, r.told] = [null, 0, 0];
       // A box before the line: the in-lap was on the old set, as F1 counts a stint.
@@ -2665,7 +2631,7 @@ function stopCalls(race: Race, r: Racer) {
   const next = r.stops.find((n) => n > r.laps);
   if (r.told > r.laps && !r.stops.includes(r.told)) {
     radio(race, pick(LINES.stayOut), false, true);
-    [r.told, r.boxCall, r.fit] = [0, false, null];
+    [r.told, r.boxCall, r.fit] = [0, false, r.own];
   }
   if (next === r.laps + 3 && r.told !== next) {
     r.told = next;
@@ -2687,7 +2653,6 @@ const nowOf = (race: Race, r: Racer, first: number, cheap: number) => ({
   used: r.stints,
   cheap,
   keep: r.stops,
-  age: r.laps - r.set,
 });
 // The team re-plans the race from where the car is, a stop at the first chance costing `cheap`
 // of one: the best plan, if it beats the one the car's on by more than the level's margin
@@ -2800,17 +2765,21 @@ export function choosePlan(race: Race, k: number) {
   const p = r?.options[k];
   if (!r || !p || r.pit || r.out || r.finish !== null) return;
   [r.choice, r.offer, r.stops, r.plan, r.hold, r.asked] = [p.tyres, null, p.at, p.tyres, 0, 0];
-  [r.boxCall, r.fit] = [false, null];
+  [r.boxCall, r.fit, r.own] = [false, null, null];
   radio(race, pick(LINES.planned(planName(k))), false, true);
   if (race.t && p.at.includes(firstChance(race, r))) boxCall(race, r, pick(LINES.box));
 }
+// The set you want at your next stop.
+export const fitNext = (r: Racer, t: Tyre) => {
+  [r.fit, r.own] = [t, t];
+};
 // What you tell the pit wall: your tyres are gone (it weighs them more worn than it reads), you
 // want to box (it won't, this late, without damage), or you're staying out.
 export function reply(race: Race, say: "tyres" | "box" | "stay") {
   const r = race.racers.find((r) => r.id === 0);
   if (!r || r.pit || r.out || r.finish !== null || race.session || !race.t) return;
   if (say === "stay") {
-    [r.hold, r.asked, r.boxCall, r.box, r.fit] = [firstChance(race, r), 0, false, false, null];
+    [r.hold, r.asked, r.boxCall, r.box, r.fit] = [firstChance(race, r), 0, false, false, r.own];
     [r.choice, r.offer, r.stay, r.told] = [null, null, !!race.auto, 0];
     [r.stops, r.plan] = [[], [r.tyre]];
     replan(race, r);
@@ -2821,7 +2790,7 @@ export function reply(race: Race, say: "tyres" | "box" | "stay") {
   if (say === "box") {
     const first = firstChance(race, r);
     [r.hold, r.choice, r.offer] = [0, null, null];
-    r.fit = nextSet(race, r);
+    r.fit = r.own ?? nextSet(race, r);
     [r.stops, r.plan, r.asked] = [[first], [r.tyre, r.fit], first];
     if (teamDriving(race, r)) r.box = true;
     return boxCall(race, r, pick(LINES.asked), true);
@@ -3542,7 +3511,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
     const due = r.stops.indexOf(r.laps + 1);
     if ((r.id || failed) && due >= 0 && s > PIT_IN - 200 && s < PIT_IN && !r.pitting) {
       r.pitting = true;
-      r.fit = r.plan[due + 1] ?? null;
+      r.fit = r.own ?? r.plan[due + 1] ?? null;
       // The cars either side of you, boxing.
       if (r.id && race.eng.near.includes(r.id) && r.fit)
         radio(race, pick(LINES.rival)(code(race, r), TYRES[r.fit].name), true);

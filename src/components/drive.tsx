@@ -29,6 +29,7 @@ import {
   CARS,
   CHATTER,
   choosePlan,
+  fitNext,
   gridPlans,
   planName,
   planOptions,
@@ -1546,7 +1547,7 @@ export default function Drive() {
     fit.current = (t) => {
       const me = race.racers[0]!;
       if (!quali && !race.session && me.finish === null && !me.out && !(me.pit && me.served))
-        me.fit = t;
+        fitNext(me, t);
     };
     // The wing: on the grid screen for the session (not once qualified), in a race for your next
     // stop, as the set is.

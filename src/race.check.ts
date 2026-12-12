@@ -50,8 +50,8 @@ import {
   handingBack,
   toggleTeam,
   CAP,
-  softLaps,
   choosePlan,
+  fitNext,
   reply,
   deployKw,
   nextSegment,
@@ -475,38 +475,39 @@ for (const laps of DISTANCES.map((d) => lapsOf(d, monza)))
         assert.ok(len >= 2 && len <= most, `${laps} laps: ${len} on ${r.plan[k]}`);
       });
     }
-// Dry strategy runs like a real team's: over every Grand Prix, mediums are the main tyre, hards
-// see real use, and softs are a few short stints, never past their share of the race.
+// Teams take the quickest way through, with nothing steering them, and it comes out like a real
+// dry Grand Prix: mediums are the main tyre, then hards, softs the exception, the quickest plan's
+// usually mediums and hards, and the field doesn't all run the same order.
 {
   const run: Record<string, number> = { soft: 0, medium: 0, hard: 0 };
-  const shapes = { plans: 0, mediumHard: 0 };
+  const count = { races: 0, mediumHard: 0, orders: 0 };
   for (const def of TRACKS) {
     const t = getTrack(def.id);
     for (const d of DISTANCES.slice(1)) {
       const laps = lapsOf(d, t);
+      const orders = new Set<string>();
       for (const r of newRace(t, GRID, seeded(3), "medium", "pro", laps).racers.slice(1)) {
         const ends = [...r.stops, laps];
-        r.plan.forEach((c, k) => {
-          const len = ends[k]! - (ends[k - 1] ?? 0);
-          run[c]! += len;
-          assert.ok(c !== "soft" || len <= softLaps(laps), `${def.name}: ${len} laps on softs`);
-        });
+        r.plan.forEach((c, k) => (run[c]! += ends[k]! - (ends[k - 1] ?? 0)));
+        orders.add(r.plan.join());
       }
-      const mine = teamPlan(laps, t, "medium");
-      shapes.plans++;
-      if (mine.tyres.join() === "medium,hard") shapes.mediumHard++;
+      count.races++;
+      count.orders += orders.size;
+      if ([...strategies(laps, t)[0]!.tyres].sort().join() === "hard,medium") count.mediumHard++;
     }
   }
   const all = run.soft! + run.medium! + run.hard!;
   console.log(
     `dry laps: ${Object.entries(run)
       .map(([k, n]) => `${k} ${((100 * n) / all).toFixed(0)}%`)
-      .join(", ")}; you: medium-hard ${shapes.mediumHard} of ${shapes.plans}`,
+      .join(", ")}; quickest is medium and hard in ${count.mediumHard} of ${count.races}, ` +
+      `${(count.orders / count.races).toFixed(1)} orders a race`,
   );
   assert.ok(run.medium! > run.hard! && run.hard! > 2 * run.soft!, "medium, then hard, then soft");
   assert.ok(run.medium! > 0.45 * all, "mediums are the main tyre");
   assert.ok(run.soft! < 0.15 * all, "softs are the exception");
-  assert.ok(shapes.mediumHard > shapes.plans / 2, "your plan's usually medium to hard");
+  assert.ok(count.mediumHard > count.races / 2, "the quickest is usually mediums and hards");
+  assert.ok(count.orders > 2 * count.races, "and teams don't all go the same way");
 }
 // Nobody's called in too late for a stop to pay: teams driving whole races, at a few distances,
 // never hear "box" with fewer than two laps left to run after it.
@@ -560,6 +561,31 @@ for (const laps of [8, 13, 18, 27])
   const lines = race.log.map((m) => m.text);
   assert.ok(lines.length > 0, "the radio keeps a log");
 }
+// The set you pick for your next stop is yours: the team moving or dropping its stop, or calling
+// you in, doesn't change it, and it's the one that goes on.
+{
+  const race = newRace(monza, GRID, seeded(4), "medium", "pro", 20);
+  const me = race.racers[0]!;
+  race.auto = true;
+  const to = (lap: number) => {
+    for (let f = 0; f < 3000 / DT && me.laps < lap; f++) tick(race, still, DT);
+  };
+  to(2);
+  fitNext(me, "soft");
+  reply(race, "box");
+  assert.equal(me.fit, "soft", "box calls you in for your set");
+  reply(race, "stay");
+  assert.equal(me.fit, "soft", "staying out keeps it");
+  // The team's call, then off again as the stop moves.
+  [me.told, me.boxCall] = [me.laps + 3, true];
+  me.stops = [];
+  to(3);
+  assert.equal(me.fit, "soft", "and so does a stop the team moves");
+  reply(race, "box");
+  to(6);
+  assert.equal(me.stints[1], "soft", `the stop fits it (${me.stints})`);
+  assert.equal(me.own, null, "and the next pick is open again");
+}
 // The team's plan for you starts on the set you pick.
 for (const t of ["soft", "medium", "hard"] as const)
   assert.equal(teamPlan(10, monza, t).tyres[0], t, `the team plans a race on ${t}s`);
@@ -576,7 +602,9 @@ const pitStop = (track: Track) => {
   const race = solo(
     2,
     (r) => {
-      r.stops = [1];
+      // Softs at the stop, whatever the team would fit: this is about the lane, and cold mediums
+      // and hards leave Miami's a few km/h short of the mark.
+      [r.stops, r.plan] = [[1], [r.tyre, "soft"]];
       r.life = 0.2;
     },
     undefined,
@@ -2009,7 +2037,8 @@ assert.equal(trend(false, 1.0, 1.05, 1), "", "a steady gap goes unsaid");
     tickSession(race, teamDriving(race, me) ? flat : aiInput(me, race), DT);
     counted ||= handingBack(race) > 0;
     if (s.phase[0] === "out" && !me.pit) saved &&= me.charge === CAP;
-    if (was === "out" && s.phase[0] === "push") mine &&= race.hand < 500;
+    // Still picking up speed, so it gets to the line with about half a second left to count.
+    if (was === "out" && s.phase[0] === "push") mine &&= race.hand < 600;
     if (s.phase[0] === "push" && me.p > 0.5) toggleTeam(race);
   }
   assert.ok(runs >= 2 && counted && mine, `handed back for the push lap (${runs} runs)`);
