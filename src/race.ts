@@ -1612,12 +1612,24 @@ export function aiInput(r: Racer, race: Race): Input {
   if (owed && gap(owed) < 0) want = Math.min(want, owed.car.v - 3);
   want = Math.min(want, r.cap);
 
+  // Energy, for the computer's cars (yours is yours): with a rival within a second it Boosts while
+  // the battery's over half.
+  // ponytail: a gap in metres at race speed, not the timing gap. No recharge rule for them: on
+  // their own it cost lap time and put the field's tuned pace out.
+  const boost =
+    r.id !== 0 &&
+    race.laps > 1 &&
+    !race.session &&
+    r.charge > CAP / 2 &&
+    race.racers.some((o) => o !== r && !o.out && !o.pit && Math.abs(gap(o)) < car.v);
+
   const over = car.v > want;
   return {
     gas: !over,
     brake: over && car.v > want + 1,
     steer: aim(car, pointAt(look, to)),
     ot: true,
+    boost,
   };
 }
 
