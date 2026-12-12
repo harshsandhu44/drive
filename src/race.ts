@@ -908,8 +908,8 @@ const DAMAGE = 0.15;
 // grip: PER_S), the speed (m/s) a hit has to cost it to hurt, the loss that tears it off, and the
 // seconds a new one adds to a stop. ponytail: a guess at F1's, a few seconds; tune by feel.
 const FW_GRIP = 0.04;
-const FW_HIT = 2;
-const FW_OFF = 12;
+const FW_HIT = 7;
+const FW_OFF = 18;
 const FW_FIX = 3;
 // Cutting a track: a trip off that saves this many seconds is a shortcut, and a position taken on
 // it is owed back within this many corners.

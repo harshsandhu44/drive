@@ -1425,10 +1425,12 @@ const onTarmac = (r: Race["racers"][number]) =>
   const before = a.penalty;
   run(race, DT);
   assert.equal(a.penalty, before, "one contact is one penalty");
-  // A tap, well under DENT, is a racing incident that only bends the wing.
+  // A tap is a racing incident that leaves the wing whole, a firmer one only bends it.
   const tap = hit(4, 22 + 5);
   assert.equal(tap.a.penalty, 0, `minor contact isn't penalised (${tap.a.penalty})`);
-  assert.ok(tap.a.frontWing < 1, "though the wing's bent");
+  assert.equal(tap.a.frontWing, 1, "and a tap leaves the wing whole");
+  const knock = hit(4, 22 + 10).a.frontWing;
+  assert.ok(knock > 0 && knock < 1, `a firmer one bends it (${knock})`);
   const alongside = hit(1);
   assert.equal(alongside.a.penalty + alongside.b.penalty, 0, "alongside is a racing incident");
   const grip = (r: typeof a) => carGrip(race, r);
