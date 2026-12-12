@@ -694,6 +694,17 @@ const aiWing = (track: Track, lv: Level, id: number) => {
 // 25 laps a stop is only weighed every few laps (and at the first chance, and where one's already
 // planned), so a long race's search stays the size of a 25-lap one.
 const IN_HAND = 0.05;
+// How teams really run a dry Grand Prix, on top of the cheapest sum: mediums to start, hards to
+// finish (a plan that doesn't is charged OPEN_BIAS or FINISH_BIAS a race lap), one stint on softs
+// for SOFT_SHARE of the race at most (laps past that on the set you're on cost SOFT_OVER each), and
+// a second stop only where tyres wear fast. ponytail: tuned by the compound mix race.check.ts
+// asks for; these are the knobs.
+const SOFT_SHARE = 0.25;
+const SOFT_OVER = 0.05;
+const TWO_STOP_WEAR = 1.15;
+const OPEN_BIAS = 0.002;
+const FINISH_BIAS = 0.004;
+export const softLaps = (laps: number) => Math.max(2, Math.round(laps * SOFT_SHARE));
 type Plan = { at: number[]; tyres: Tyre[]; cost: number };
 type Now = {
   from: number;
@@ -703,6 +714,8 @@ type Now = {
   used: Tyre[];
   cheap: number;
   keep: number[];
+  // Laps already run on the set.
+  age: number;
 };
 // With rain to plan for, `water` is the team's read of each lap's water (see teamWater): a lap costs
 // its grip on that water and the heat that water would leave the tyre at, and wears at that water's
@@ -744,19 +757,49 @@ function walkPlans(
       costs = [...Array(laps + 1).keys()].map((m) => run(t, 1, m, water ? start : 0));
       table.set(key, costs);
     }
-    return costs[n]!;
+    return t === "soft" && !sprint(laps) && n > softLaps(laps) ? Infinity : costs[n]!;
   };
   const used = now?.used ?? [];
-  // The sprint plans no stop and needs no second compound, unless it rains.
-  const more = sprint(laps) && !water ? 0 : Math.min(2, 3 - Math.max(0, used.length - 1));
-  const legal = (sets: Tyre[]) => sprint(laps) || legalSets([...used, ...sets]);
+  // The sprint plans no stop and needs no second compound, unless it rains. A dry race has one
+  // stop, two on a track hard on tyres, with one more under a Safety Car or VSC, or when the set
+  // won't make the flag or the rules still want another compound. Rain opens it to three.
+  const done = Math.max(0, used.length - 1);
+  const stuck =
+    !!now &&
+    (now.cheap < 1 ||
+      !legalSets(used) ||
+      run(now.tyre, now.life, laps - now.from, now.from) === Infinity);
+  const budget = track.WEAR >= TWO_STOP_WEAR ? 2 : 1;
+  const more =
+    sprint(laps) && !water
+      ? 0
+      : Math.min(2, 3 - done, water ? 2 : Math.max(budget - done, stuck ? 1 : 0));
+  const dry = !water || water.every((w) => !w);
+  const bias = (tyres: Tyre[]) =>
+    !dry || sprint(laps)
+      ? 0
+      : laps *
+        ((!now && tyres[0] !== "medium" ? OPEN_BIAS : 0) +
+          (tyres.at(-1) !== "hard" ? FINISH_BIAS : 0));
+  // The set on the car for n more laps, softs dearer past their share.
+  const stay = (n: number) =>
+    run(now!.tyre, now!.life, n, now!.from) +
+    (now!.tyre === "soft" && !sprint(laps)
+      ? SOFT_OVER * Math.max(0, now!.age + n - softLaps(laps))
+      : 0);
+  // And only one stint of the race on softs.
+  const legal = (sets: Tyre[]) =>
+    sprint(laps) ||
+    (legalSets([...used, ...sets]) &&
+      [...used, ...sets.slice(now ? 1 : 0)].filter((t) => t === "soft").length <= 1);
   const every = Math.ceil(laps / (water ? 12 : 25));
   const weigh = (n: number) => n % every === 0 || n === now?.first || !!now?.keep.includes(n);
   // New sets from the end of lap `done`, after `at` stops so far.
   const walk = (done: number, at: number[], tyres: Tyre[], cost: number) => {
     for (const t of pool) {
       const all = [...tyres, t];
-      if (legal(all)) visit({ at, tyres: all, cost: cost + fresh(t, done, laps - done) });
+      if (legal(all))
+        visit({ at, tyres: all, cost: cost + fresh(t, done, laps - done) + bias(all) });
       if (at.length < more)
         for (let n = 2; n <= laps - done - 2; n++)
           if (weigh(done + n))
@@ -764,12 +807,12 @@ function walkPlans(
     }
   };
   if (!now) return walk(0, [], [], 0);
-  const { from, first, tyre, life, cheap } = now;
-  if (legal([tyre])) visit({ at: [], tyres: [tyre], cost: run(tyre, life, laps - from, from) });
+  const { from, first, tyre, cheap } = now;
+  if (legal([tyre])) visit({ at: [], tyres: [tyre], cost: stay(laps - from) + bias([tyre]) });
   for (let end = Math.max(first, from); more > 0 && end <= laps - 2; end++) {
     if (!weigh(end)) continue;
     const stop = STOP_LAPS * (end === first ? cheap : 1);
-    walk(end, [end], [tyre], run(tyre, life, end - from, from) + stop);
+    walk(end, [end], [tyre], stay(end - from) + stop);
   }
 }
 export function strategies(laps: number, track: Track, water: number[] | null = null) {
@@ -2498,6 +2541,7 @@ const nowOf = (race: Race, r: Racer, first: number, cheap: number) => ({
   used: r.stints,
   cheap,
   keep: r.stops,
+  age: r.laps - r.set,
 });
 // The team re-plans the race from where the car is, a stop at the first chance costing `cheap`
 // of one: the best plan, if it beats the one the car's on by more than the level's margin
@@ -2595,8 +2639,13 @@ function deploy(race: Race, kind: "sc" | "vsc") {
     else if (race.neutral !== n && teamDriving(race, r)) radio(race, pick(LINES.drive)(k));
   }
 }
-// The radio calls you in, with the set the team has out (yours if you've picked one).
-function boxCall(race: Race, r: Racer, why: string) {
+// Whether a stop at the end of this lap (or the next, past the pit entry) still leaves the two
+// laps to run that make it worth making, as the strategist plans them.
+const worthStopping = (race: Race, r: Racer) => firstChance(race, r) <= race.laps - 2;
+// The radio calls you in, with the set the team has out (yours if you've picked one). Never too
+// late to be worth it, unless it's `urgent`: a puncture or a broken wing.
+function boxCall(race: Race, r: Racer, why: string, urgent = false) {
+  if (!urgent && !worthStopping(race, r)) return;
   const k = r.stops.indexOf(firstChance(race, r));
   r.fit ??= (k >= 0 && r.plan[k + 1]) || nextSet(race, r);
   r.boxCall = true;
@@ -2808,7 +2857,7 @@ function rearWing(race: Race, r: Racer, hit: number) {
   )
     return;
   [r.stops, r.plan] = [[firstChance(race, r)], [r.tyre, nextSet(race, r)]];
-  if (r.id === 0) boxCall(race, r, pick(LINES.wingBox));
+  if (r.id === 0) boxCall(race, r, pick(LINES.wingBox), true);
 }
 // A hit that cost a car `loss` m/s: out of the race over `limit`, lasting damage over DENT, and car
 // to car it can puncture a tyre. Nudges queueing in the pit lane don't count.
@@ -2835,7 +2884,7 @@ function puncture(race: Race, r: Racer, worn = false) {
     return goIn(race, r);
   }
   [r.stops, r.plan] = [[firstChance(race, r)], [r.tyre, nextSet(race, r)]];
-  if (r.id === 0) boxCall(race, r, pick(LINES.puncture));
+  if (r.id === 0) boxCall(race, r, pick(LINES.puncture), true);
 }
 // Covering the undercut: a rival within about two seconds that has just stopped brings a car in
 // this lap, if its own stop's within three laps anyway. ponytail: "two seconds" is 150 m either
@@ -3343,7 +3392,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
           boxCall(
             race,
             r,
-            !legalSets(r.stints) && r.laps >= race.laps - 2
+            !legalSets(r.stints) && r.laps >= race.laps - 3
               ? pick(LINES.compound)
               : pick(LINES.box),
           );
