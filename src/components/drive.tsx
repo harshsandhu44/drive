@@ -155,7 +155,7 @@ const MODES = ["Interval", "Leader", "Tyres"] as const;
 // Small and medium are the 600 m round you; large is the whole circuit.
 const MAPS = ["size-28", "size-28 md:size-40", "size-40 md:size-60"];
 const DASH = "-:--.---";
-const KEYS: Record<string, "up" | "down" | "left" | "right" | "ot"> = {
+const KEYS: Record<string, "up" | "down" | "left" | "right" | "ot" | "boost"> = {
   ArrowUp: "up",
   w: "up",
   ArrowDown: "down",
@@ -165,6 +165,7 @@ const KEYS: Record<string, "up" | "down" | "left" | "right" | "ot"> = {
   ArrowRight: "right",
   d: "right",
   " ": "ot",
+  c: "boost",
 };
 
 // Each circuit's outline in its own box, from the raw data so drawing one doesn't build the
@@ -279,6 +280,8 @@ const CONTROLS: [string[], string][] = [
   [["1–3"], "Tyres"],
   [["[ ]"], "Wing"],
   [["Space"], "Overtake"],
+  [["C"], "Boost"],
+  [["G"], "Recharge"],
   [["B"], "Box (team driving)"],
   [["E"], "Team drives"],
   [["F"], "Skip (team driving)"],
@@ -319,7 +322,7 @@ const RULES: [string, string][] = [
   ],
   [
     "2026 power",
-    "Straight Mode flattens the wings on the straights for every car, every lap, until you brake. The 6 MJ battery deploys by itself flat out, at 350 kW in the zones and 250 kW elsewhere, and recharges off the throttle (most on the brakes) and in the pit lane, up to 12 MJ a lap. Run it flat and the car super clips: it harvests at full throttle and loses speed (the reading turns red). From lap 2, within a second of the car ahead at a detection line (the painted line with the Overtake board), Overtake Mode is ready: Space for full power and more speed to the end of the next straight, and the next lap harvests faster, up to 12.5 MJ (the bar turns green).",
+    "Straight Mode flattens the wings on the straights for every car, every lap, until you brake. The 4 MJ battery deploys by itself flat out, at up to 350 kW in the zones and 250 kW elsewhere, tapering away above 290 km/h, and recharges off the throttle (most on the brakes) and in the pit lane, up to 8.5 MJ a lap. Hold C to Boost, full power wherever you are, and G switches to recharge, saving deployment for the zones. Run it flat and the car super clips: it harvests at full throttle and loses speed (the reading turns red). From lap 2, within a second of the car ahead at a detection line (the painted line with the Overtake board), Overtake Mode is ready: Space for full power and more speed to the end of the next straight, and the next lap harvests faster, up to 9 MJ (the bar turns green).",
   ],
 ];
 const PAD: ["left" | "right", string, string][] = [
@@ -1029,6 +1032,7 @@ export default function Drive() {
         if (e.key === "[" || e.key === "]") return fitWing.current(e.key === "]" ? 1 : -1);
         if (l === "b") return boxIt.current();
         if (l === "e") return autoIt.current();
+        if (l === "g") return void (race.racers[0]!.recharge = !race.racers[0]!.recharge);
         if (l === "f") return ffIt.current();
         if (l === "m") {
           const k = (mapSizeRef.current + 1) % MAPS.length;
@@ -1596,7 +1600,7 @@ export default function Drive() {
         // Before your tick: a lap that ends after every computer car's would otherwise already
         // read as over, and the classification would never come.
         const over = quali?.every((q) => q.done);
-        const raw = { gas, brake, steer, ot };
+        const raw = { gas, brake, steer, ot, boost: keys.has("boost") };
         const sess = race.session;
         // Simulating: the team drives your car through SKIP frames first.
         if (simming)

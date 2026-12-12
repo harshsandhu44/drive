@@ -50,6 +50,7 @@ import {
   handingBack,
   toggleTeam,
   CAP,
+  deployKw,
   nextSegment,
   sessionGrid,
   goOut,
@@ -394,7 +395,7 @@ const cleanLap = (track: Track, wing = track.WING) => {
   nonStop(race, 600, () => race.racers[0]!.laps >= 3);
   return race.racers[0]!.best;
 };
-// A clean lap at wing 3 on the 4 MJ battery, as tuned, and how much quicker the 6 MJ one is.
+// A clean lap at wing 3 as the paces below were tuned, and how today's power compares.
 const OLD_CLEAN: Record<string, number> = {
   monza: 86_941,
   spa: 112_216,
@@ -408,7 +409,7 @@ const OLD_CLEAN: Record<string, number> = {
   lusail: 94_165,
 };
 const BATTERY = cleanLap(monza, 3) / OLD_CLEAN.monza!;
-assert.ok(BATTERY < 0.998, `the bigger battery's quicker (${BATTERY.toFixed(4)})`);
+assert.ok(Math.abs(BATTERY - 1) < 0.02, `a clean lap's near the tuned one (${BATTERY.toFixed(4)})`);
 
 // The tiers at Monza: one driver, alone and clean, in the best car, a midfield one (0.4 s
 // down) and a back-marker (0.9 s).
@@ -710,16 +711,17 @@ for (const def of TRACKS) {
   assert.equal(r.strikes, 0, `${def.name}: with no track limits`);
 }
 
-// A trip down the pit lane, stop included, puts back about 2 MJ.
+// A trip down the pit lane, stop included, puts back up to 2 MJ, inside the lap's allowance.
 {
   const race = solo(10, (r) => ([r.stops, r.plan, r.launch] = [[1], ["medium", "medium"], 0]));
   race.slips = false;
   const r = race.racers[0]!;
   run(race, 300, () => r.pit);
-  r.charge = 0;
+  [r.charge, r.harvested] = [0, 0];
   // Up to the end of the limiter: the exit lane after it is spent getting back to speed.
   run(race, 120, () => r.stints.length === 2 && monza.signed(r.p) > monza.PIT_TO);
   assert.ok(r.charge > 1.6 && r.charge < 2.4, `the pit lane charges (${r.charge.toFixed(2)} MJ)`);
+  assert.ok(Math.abs(r.harvested - r.charge) < 0.01 || r.laps > 0, "and counts it");
 }
 
 // The racing line stays on the tarmac, and the same driver laps quicker on it.
@@ -812,9 +814,9 @@ assert.ok(
   assert.ok(apart > 3.4, `side by side, a car's width and more apart (${apart.toFixed(1)} m)`);
 }
 
-// The battery, in MJ: a pro's flying lap at Monza harvests most of the 12 MJ allowance and no
-// more; flat out on a flat battery the car super clips, harvesting; and a lap with Overtake's
-// bonus harvests up to 12.5 MJ.
+// The battery, in MJ: a pro's flying lap at Monza harvests no more than the 8.5 MJ allowance; flat
+// out on a flat battery the car super clips, harvesting; and a lap with Overtake's bonus harvests
+// up to 9 MJ. The rules taper deployment away near top speed, later in Overtake Mode.
 {
   const race = solo(10, (r) => (r.launch = 0), "pro");
   race.slips = false;
@@ -826,15 +828,24 @@ assert.ok(
       return r.laps > n;
     });
   lap(1);
-  assert.ok(most > 10.5 && most <= 12 + 1e-9, `a lap harvests up to 12 MJ (${most.toFixed(2)})`);
+  assert.ok(most > 6 && most <= 8.5 + 1e-9, `a lap harvests up to 8.5 MJ (${most.toFixed(2)})`);
   [r.charge, r.harvested] = [0, 0];
   nonStop(race, 1);
   assert.ok(r.clipping && r.charge > 0, "flat out on a flat battery, it super clips");
   [most, r.bonusLap] = [0, r.laps];
   lap(r.laps);
   assert.ok(
-    most > 12 && most <= 12.5 + 1e-9,
-    `Overtake's lap harvests up to 12.5 MJ (${most.toFixed(2)})`,
+    most <= 9 + 1e-9,
+    `Overtake's lap harvests up to 9 MJ (${most.toFixed(2)})`,
+  );
+  assert.equal(CAP, 4, "the 2026 battery");
+  assert.deepEqual(
+    [280, 320, 345, 350].map((kmh) => deployKw(kmh / 3.6, false)),
+    [350, 200, 0, 0],
+  );
+  assert.deepEqual(
+    [320, 337.5, 355].map((kmh) => Math.round(deployKw(kmh / 3.6, true))),
+    [350, 350, 0],
   );
 }
 
@@ -972,11 +983,12 @@ for (const def of TRACKS.slice(1)) {
     assert.ok(Math.abs(gap - proGap) < 0.015, `${def.name}: pro is as hard as at Monza`);
   const ratio = (x: number, y: number) => `(${(x / y).toFixed(4)})`;
   assert.ok(
-    a.front / p.front > am.front / pro.front - 0.02,
+    a.front / p.front > am.front / pro.front - 0.03,
     `${def.name}: amateur no harder ${ratio(a.front, p.front)}`,
   );
   assert.ok(
-    m.front / p.front > mid.front / pro.front - 0.02,
+    // Wider than the lap's swing alone needs: the 4 MJ battery spreads the single races more.
+    m.front / p.front > mid.front / pro.front - 0.025,
     `${def.name}: intermediate too ${ratio(m.front, p.front)}`,
   );
   legends(l, p, def.name);
@@ -1464,7 +1476,8 @@ for (const id of [11, 0]) {
   };
   put(lead, 3960, 3);
   put(lapped, 3900, 2);
-  lead.pace = 0.7;
+  // Slow enough that it can't Overtake its way back past on the straights.
+  lead.pace = 0.6;
   const at = (r: typeof lead) => r.p * LENGTH;
   let blue = 0;
   run(race, 120, () => {

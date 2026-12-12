@@ -96,7 +96,8 @@ export const allFourOff = (edge: number) => edge > CAR_HALF_WIDTH;
 
 export type Car = { x: number; y: number; h: number; v: number };
 // `ot` fires Overtake Mode while it's ready.
-export type Input = { gas: boolean; brake: boolean; steer: number; ot?: boolean };
+// `boost` is held: full deployment wherever you are (race.ts battery).
+export type Input = { gas: boolean; brake: boolean; steer: number; ot?: boolean; boost?: boolean };
 
 // Roughly F1. Drag cancels the throttle at the top speed, which is lower on grass. Downforce
 // makes braking and cornering grip grow with the square of speed, and grip caps how fast the car

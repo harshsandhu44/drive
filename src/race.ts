@@ -75,7 +75,7 @@ export const lapsOf = ({ share }: (typeof DISTANCES)[number], track: Track) =>
 // ponytail: Antonelli's counted a champion for the 2026 title, by the user's call.
 export type Level = "amateur" | "intermediate" | "pro" | "legends";
 // ponytail: tuned in race.check.ts so pro's pole at Monza is a clean qualifying lap from the
-// player (1:20.567 on the 4 MJ battery, about 1:20.1 on today's), Verstappen's in the best car.
+// player (1:20.567, on the 4 MJ battery), Verstappen's in the best car.
 const EDGE = 1.3;
 const LEGEND_EDGE = 1.31;
 // A champion's pace: a quarter of a percent for the first title, a twelfth more for each to five,
@@ -813,20 +813,29 @@ const STRAIGHT_TOP = 2.8;
 const DEPLOY_TOP = 5;
 const OT_TOP = 2.5;
 const CLIP_TOP = -0.6;
-// The battery in MJ: 6 usable, more than the 2026 rules' 4. It deploys by itself flat out above
-// 40 m/s, at 350 kW (0.35 MJ a second, about 17 s from full) in the zones and in Overtake Mode and
-// 250 kW elsewhere, for less speed. It harvests HARVEST MJ a second on the brakes, half that
-// coasting, and CLIP flat out on an empty battery (super clipping) until it's back to CLIP_TO; up
-// to 12 MJ a lap, or 12.5 MJ, a quarter faster, the lap after a car was within a second at a
-// detection line. The pit lane puts back about 2 MJ a trip on top.
-export const CAP = 6;
+// The battery in MJ: the 4 usable of the 2026 rules. It deploys by itself flat out above 40 m/s,
+// at up to 350 kW (0.35 MJ a second, about 11 s from full) in the zones, in Overtake Mode and on
+// Boost, and 250 kW elsewhere, for less speed. Near top speed the rules taper it away (deployKw).
+// It harvests HARVEST MJ a second on the brakes, half that coasting, and CLIP flat out on an empty
+// battery (super clipping) until it's back to CLIP_TO; up to 8.5 MJ a lap, the pit lane's charge
+// included, or 9 MJ, a quarter faster, the lap after a car was within a second at a detection line.
+export const CAP = 4;
 const KW350 = 0.35;
 const KW250 = 0.25;
 const HARVEST = 0.65;
 const CLIP = 0.2;
 const CLIP_TO = 1.5;
-const LAP_HARVEST = 12;
+const LAP_HARVEST = 8.5;
 const OT_HARVEST = 0.5;
+const RECHARGE = 1.3;
+// The most the rules let the motor deploy at this speed (kW), from FIA 2026 Technical Regulations
+// C5.2: it falls away from 290 km/h to nothing at 345, and in Overtake Mode holds full power to
+// 337.5 km/h and is gone at 355.
+export const deployKw = (v: number, overtake: boolean) => {
+  const kmh = v * 3.6;
+  const ramp = overtake ? 7100 - 20 * kmh : kmh < 340 ? 1800 - 5 * kmh : 6900 - 20 * kmh;
+  return Math.max(0, Math.min(350, ramp));
+};
 
 // The pit limiter and the stop at the box. ponytail: 120 km/h, not F1's 80, so a stop costs
 // little enough to be worth making in five laps.
@@ -948,6 +957,8 @@ export type Racer = {
   charge: number;
   harvested: number;
   clipping: boolean;
+  // The recharge switch: deploy only in the zones, Overtake and Boost, and harvest more.
+  recharge: boolean;
   ot: null | "ready" | "on";
   otZone: number;
   bonusLap: number;
@@ -1176,6 +1187,7 @@ export function newRace(
       straight: false,
       charge: CAP,
       harvested: 0,
+      recharge: false,
       clipping: false,
       ot: null,
       otZone: 0,
@@ -2657,17 +2669,18 @@ function battery(race: Race, r: Racer, input: Input, dt: number) {
     harvest(CLIP * dt);
     return CLIP_TOP;
   }
-  if (flat) {
-    const full = r.ot === "on" || ZONES.some((z) => inZone(r.p * LENGTH, z));
-    const kw = full ? KW350 : KW250;
+  const zone = ZONES.some((z) => inZone(r.p * LENGTH, z));
+  const full = r.ot === "on" || !!input.boost;
+  if (flat && (!r.recharge || zone || full)) {
+    const want = full || (zone && !r.recharge) ? KW350 : KW250;
+    const kw = Math.min(want, deployKw(v, r.ot === "on") / 1000);
     r.charge = Math.max(0, r.charge - kw * dt);
     return (DEPLOY_TOP * kw) / KW350;
   }
-  // The pit lane's 2 MJ is on top of the lap's allowance.
   // Charging ends with the limiter, at the end of the working lane.
-  if (r.pit && signed(r.p) < PIT_TO)
-    r.charge = Math.min(CAP, r.charge + (2 * dt) / ((PIT_TO - PIT_IN) / PIT_V + STOP));
-  else if (v > 10 && (input.brake || !input.gas)) harvest((input.brake ? 1 : 0.5) * HARVEST * dt);
+  if (r.pit && signed(r.p) < PIT_TO) harvest((2 * dt) / ((PIT_TO - PIT_IN) / PIT_V + STOP));
+  else if (v > 10 && (input.brake || !input.gas))
+    harvest((input.brake ? 1 : 0.5) * HARVEST * (r.recharge ? RECHARGE : 1) * dt);
   return 0;
 }
 
