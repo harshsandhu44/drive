@@ -2737,6 +2737,20 @@ export function planOptions(race: Race) {
   r.options = listPlans(r, shapes);
   return r.options;
 }
+// The plans the grid screen offers on `tyre`: what planOptions will give once you're lined up.
+export function gridPlans(laps: number, track: Track, tyre: Tyre, water: number[] | null = null) {
+  const shapes = new Map<string, Plan>();
+  walkPlans(
+    laps,
+    track,
+    null,
+    (p) => {
+      if (p.tyres[0] === tyre) keepShape(shapes, p);
+    },
+    water,
+  );
+  return [...shapes.values()].sort((a, b) => a.cost - b.cost).slice(0, PLANS.length);
+}
 // Choosing plan k of your options (or taking the one suggested).
 export function choosePlan(race: Race, k: number) {
   const r = race.racers.find((r) => r.id === 0);

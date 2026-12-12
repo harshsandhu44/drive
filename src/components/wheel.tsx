@@ -7,7 +7,7 @@ export type WheelHandle = { update(race: Race): void; next(): void };
 
 // What the Strategy and Radio pages show, rebuilt from the race and only re-rendered on a change.
 type Plan = { tyres: Tyre[]; at: number[]; loss: number };
-type View = {
+export type View = {
   plans: Plan[];
   on: number;
   offer: number;
@@ -17,7 +17,7 @@ type View = {
 const EMPTY: View = { plans: [], on: -1, offer: -1, stop: null, log: [] };
 
 const same = (a: Tyre[], b: Tyre[] | undefined) => a.join() === b?.join();
-const viewOf = (race: Race): View => {
+export const viewOf = (race: Race): View => {
   const me = race.racers.find((r) => r.id === 0)!;
   const { options } = me;
   return {
@@ -36,6 +36,27 @@ const viewOf = (race: Race): View => {
 
 const key =
   "min-h-9 rounded-sm px-2 text-xs font-semibold ring-1 ring-paper/25 active:scale-[.96] aria-pressed:bg-paper aria-pressed:text-ink";
+
+// Your plans, A to C: what each runs, when it stops and what it gives away.
+export function Plans({ view, pick }: { view: View; pick: (k: number) => void }) {
+  return view.plans.map((p, i) => (
+    <button
+      key={p.tyres.join()}
+      type="button"
+      aria-pressed={view.on === i}
+      onClick={() => pick(i)}
+      className={`${key} flex items-center justify-between gap-2 text-left ${view.offer === i ? "ring-slow motion-safe:animate-pulse" : ""}`}
+    >
+      <span>
+        {planName(i)} · {p.tyres.map((t) => TYRES[t].name[0]).join(" → ")}
+      </span>
+      <span className="tabular-nums opacity-70">
+        {p.at.length ? `L${p.at.join(", L")}` : "No stop"}
+        {p.loss > 0 ? ` +${p.loss.toFixed(1)}s` : ""}
+      </span>
+    </button>
+  ));
+}
 
 // The steering wheel's screen and its buttons: four pages, clicked, tapped or cycled with Q.
 export function Wheel({
@@ -89,23 +110,7 @@ export function Wheel({
         ))}
       </div>
       <div role="tabpanel" hidden={page !== 0} className="mt-1.5 flex flex-col gap-1">
-        {view.plans.map((p, i) => (
-          <button
-            key={p.tyres.join()}
-            type="button"
-            aria-pressed={view.on === i}
-            onClick={act((race) => choosePlan(race, i))}
-            className={`${key} flex items-center justify-between gap-2 text-left ${view.offer === i ? "ring-slow motion-safe:animate-pulse" : ""}`}
-          >
-            <span>
-              {planName(i)} · {p.tyres.map((t) => TYRES[t].name[0]).join(" → ")}
-            </span>
-            <span className="tabular-nums opacity-70">
-              {p.at.length ? `L${p.at.join(", L")}` : "No stop"}
-              {p.loss > 0 ? ` +${p.loss.toFixed(1)}s` : ""}
-            </span>
-          </button>
-        ))}
+        <Plans view={view} pick={(i) => act((race) => choosePlan(race, i))()} />
         <p className="text-xs text-soft">
           {view.stop === null ? "No stop planned" : `Box at the end of lap ${view.stop}`}
         </p>

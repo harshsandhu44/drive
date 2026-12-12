@@ -11,23 +11,29 @@
   --color-bg: #f4f4f2;
   --color-surface: #e9e9ec;
   --color-muted: #5c5c66;
-  --color-paper: #f7f7f7;
-  --color-soft: #a9a9b3;
-  --color-ink: #15151e;
-  --color-accent: #e10600;
+  --color-paper: #ececea;
+  --color-soft: #9ba1a9;
+  --color-ink: #0b0c0e;
+  --color-accent: #ff9f0a;
   --color-carbon: #23232d;
-  --color-lamp: #2c2c36;
+  --color-lamp: #23262c;
   --color-pit: #050507;
   --color-chrome: #d6d6db;
   --color-pill: #f0f0f2;
   --color-go: #1f9d55;
+  /* Danger and soft tyres: the accent is signal amber, so red keeps one meaning. */
+  --color-red: #ff453a;
   --color-fl: #b86bff;
   --color-slow: #ffd12e;
   --color-print: #1747d6;
 
-  --font-sans: var(--font-hanken), system-ui, sans-serif;
-  --font-display: var(--font-archivo), system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: var(--font-geist), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, Menlo, monospace;
+
+  /* Pit-wall corners: nearly square. */
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 3px;
 
   --ease-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
 
@@ -57,15 +63,12 @@
   }
 }
 
-/* The display face: Archivo 800, italic, at its widest. */
+/* The display face: Geist Mono, upright, for headings and the big numbers. */
 @utility disp {
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-stretch: 125%;
-  font-style: italic;
-  letter-spacing: -0.025em;
-  line-height: 0.92;
-  font-kerning: normal;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
 }
 
 /* Light text on carbon: buttons, ghost buttons and focus rings read these. */
@@ -103,5 +106,12 @@
       animation: none !important;
       transition: none !important;
     }
+  }
+}
+
+/* Every column of figures in the mono face. */
+@layer utilities {
+  .tabular-nums {
+    font-family: var(--font-mono);
   }
 }

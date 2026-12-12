@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { assist, guide, type Line } from "@/assist";
-import { Wheel, type WheelHandle } from "@/components/wheel";
+import { Plans, type View, viewOf, Wheel, type WheelHandle } from "@/components/wheel";
 import { deltaTimer } from "@/delta";
 import { createAudio, MIX, rpm, type Audio, type Mix } from "@/audio";
 import {
@@ -28,6 +28,9 @@ import {
   CAP,
   CARS,
   CHATTER,
+  choosePlan,
+  gridPlans,
+  planName,
   planOptions,
   reply,
   CORNERS,
@@ -206,7 +209,7 @@ const write = (key: string, value: unknown) => {
 
 // The rev strip's lights, F1's way: green, then red, then purple at the top of the gear.
 const REVS = 15;
-const REV_INK = (k: number) => (k < 5 ? "bg-go" : k < 10 ? "bg-accent" : "bg-fl");
+const REV_INK = (k: number) => (k < 5 ? "bg-go" : k < 10 ? "bg-red" : "bg-fl");
 // Throttle and brake as two arcs round the gear, filling from the bottom (svg units, r 80 about
 // (100, 96)): throttle 165° to 262° on the left, brake 15° to 278° on the right.
 const THR_ARC = "M22.73 116.71A80 80 0 0 1 88.87 16.78";
@@ -214,7 +217,7 @@ const BRK_ARC = "M177.27 116.71A80 80 0 0 0 111.13 16.78";
 // Pirelli's colours: red softs, yellow mediums, white hards. In key order, 1 to 3.
 const COMPOUNDS: Tyre[] = ["soft", "medium", "hard"];
 const TYRE_INK: Record<Tyre, string> = {
-  soft: "text-accent",
+  soft: "text-red",
   medium: "text-slow",
   hard: "text-paper",
   inter: "text-go",
@@ -242,10 +245,7 @@ const wingText = (w: number) =>
 const wearInk = (life: number, temp: number) =>
   temp < COLD_T + 0.9 * (LOW_T - COLD_T)
     ? "bg-print text-paper"
-    : `${life > 0.6 ? "bg-go" : life > 0.3 ? "bg-slow" : "bg-accent"}${temp > HIGH_T ? " ring-2 ring-inset ring-white" : ""}`;
-// The team's plan as the grid screen shows it: "M → H, box lap 3", or in the sprint "M, no stop".
-const planText = ({ at, tyres }: { at: number[]; tyres: Tyre[] }) =>
-  `${tyres.map(letter).join(" → ")}, ${at.length ? `box lap ${at.join(" and ")}` : "no stop"}`;
+    : `${life > 0.6 ? "bg-go" : life > 0.3 ? "bg-slow" : "bg-red"}${temp > HIGH_T ? " ring-2 ring-inset ring-white" : ""}`;
 // The coming laps' water as bars, and the team's read for the grid screen.
 const BARS = "▁▂▃▄▅▆▇█";
 const rainStrip = ({ water, chance }: Outlook, from: number) =>
@@ -339,25 +339,23 @@ const PAD: ["left" | "right", string, string][] = [
 const padKey =
   "pointer-events-auto grid h-16 min-w-16 touch-none place-items-center rounded-lg bg-ink/70 text-2xl text-paper ring-1 ring-paper/25 select-none active:bg-lamp";
 const kbd = "rounded-sm bg-lamp px-1.5 py-0.5 text-xs font-semibold text-paper";
-const panel = "rounded-lg bg-ink/85 text-paper tabular-nums";
-// The HUD's panels, as the F1 games draw them: translucent, square, the outer ends slanted.
-const hud = "bg-ink/75 text-paper tabular-nums backdrop-blur-sm";
-const slantR = "[clip-path:polygon(0_0,100%_0,calc(100%-14px)_100%,0_100%)]";
-const slantL = "[clip-path:polygon(14px_0,100%_0,100%_100%,0_100%)]";
+const panel = "rounded-lg bg-ink/90 text-paper tabular-nums ring-1 ring-paper/15";
+// The HUD's panels, pit-wall style: square, dark and edged with a hairline.
+const hud = "bg-ink/85 text-paper tabular-nums ring-1 ring-paper/15 backdrop-blur-sm";
 const chip = "flex items-center gap-1 rounded-sm px-1.5 py-0.5";
 // A sector's colour, as its time and the bar under it.
-const SECTOR_INK = { fl: "text-fl", pb: "text-go", slow: "text-slow", bad: "text-accent", "": "" };
-const SECTOR_BAR = { fl: "bg-fl", pb: "bg-go", slow: "bg-slow", bad: "bg-accent", "": "bg-lamp" };
+const SECTOR_INK = { fl: "text-fl", pb: "text-go", slow: "text-slow", bad: "text-red", "": "" };
+const SECTOR_BAR = { fl: "bg-fl", pb: "bg-go", slow: "bg-slow", bad: "bg-red", "": "bg-lamp" };
 // Race Control's icon for each kind of message (the Safety Car's end is its green flag).
 const RC_ICONS = [
   ["radio", Headset, "text-accent"],
   ["limits", Warning, "text-slow"],
   ["flag", Warned, "text-paper"],
-  ["penalty", Stopwatch, "text-accent"],
+  ["penalty", Stopwatch, "text-red"],
   ["fastest", Stopwatch, "text-fl"],
   ["sc", Car, "text-slow"],
   ["green", Flag, "text-go"],
-  ["out", Out, "text-accent"],
+  ["out", Out, "text-red"],
 ] as const;
 const label = "text-sm text-soft";
 const TYRE_CELL =
@@ -679,6 +677,8 @@ export default function Drive() {
   const aidsRef = useRef(aids);
   const [settings, setSettings] = useState(false);
   // The race as it stood when paused: each car in running order with its tyres, a set a stint.
+  // The pit wall while paused: your plans and the radio so far.
+  const [wall, setWall] = useState<View | null>(null);
   const [pauseRows, setPauseRows] = useState<
     {
       id: number;
@@ -787,6 +787,9 @@ export default function Drive() {
   const distRef = useRef(dist);
   const regrid = useRef<() => void>(() => {});
   const go = useRef<(t: Tyre) => void>(() => {});
+  // The plan picked on the grid screen, by its compounds.
+  const [gridPlan, setGridPlan] = useState("");
+  const gridPlanRef = useRef("");
   const qualify = useRef<() => void>(() => {});
   const [full, setFull] = useState(() => careerNow()?.full ?? read(QUALI, false));
   const fullRef = useRef(full);
@@ -973,7 +976,8 @@ export default function Drive() {
     const css = getComputedStyle(document.documentElement);
     const col = (n: string) => css.getPropertyValue(`--color-${n}`).trim();
     const C = {
-      accent: col("accent"),
+      // The world keeps its red (kerbs, your dot, the brake bar); the UI accent is amber.
+      accent: col("red"),
       carbon: col("carbon"),
       paper: col("paper"),
       chrome: col("chrome"),
@@ -1315,6 +1319,11 @@ export default function Drive() {
       pauseEl.current!.hidden = !paused;
       abandonEl.current!.hidden = !quali;
       quitEl.current!.hidden = !!quali;
+      setWall(
+        paused && !quali && !race.session && race.laps > 1
+          ? { ...viewOf(race), log: race.log.slice(-8).reverse() }
+          : null,
+      );
       setPauseRows(
         paused && !quali && !race.session
           ? order(race).map((r) => ({
@@ -1408,7 +1417,10 @@ export default function Drive() {
       [me.tyre, me.stints, me.stops, me.plan] = [t, [t], plan.at, plan.tyres];
       [me.wing, me.nextWing] = [wingRef.current, wingRef.current];
       me.choice = null;
-      if (race.laps > 1) planOptions(race);
+      if (race.laps > 1) {
+        const k = planOptions(race).findIndex((p) => p.tyres.join() === gridPlanRef.current);
+        if (k >= 0) choosePlan(race, k);
+      }
       drawBoard();
       launch();
     };
@@ -1629,13 +1641,13 @@ export default function Drive() {
       if (phase === "lights" && !paused) {
         const lit = Math.min(5, Math.floor((t - phaseAt) / 1000));
         lampEls.current.forEach((l, i) => {
-          l.classList.toggle("bg-accent", i < lit);
+          l.classList.toggle("bg-red", i < lit);
           l.classList.toggle("bg-lamp", i >= lit);
         });
         if (t - phaseAt > 5000 + pause) {
           phase = "racing";
           if (!quali) audio.current?.cheer();
-          for (const l of lampEls.current) l.classList.replace("bg-accent", "bg-lamp");
+          for (const l of lampEls.current) l.classList.replace("bg-red", "bg-lamp");
           setTimeout(() => lightsEl.current && (lightsEl.current.hidden = true), 1200);
         }
       }
@@ -1740,7 +1752,7 @@ export default function Drive() {
         if (split?.lap) {
           const l = lastEl.current!;
           l.textContent = fmt(split.lap);
-          l.classList.toggle("text-accent", !split.valid);
+          l.classList.toggle("text-red", !split.valid);
           l.classList.toggle("text-paper", split.valid);
           if (me.best) bestEl.current!.textContent = fmt(me.best);
           if (split.valid && !split.team && (!record || split.lap < record)) {
@@ -1816,7 +1828,7 @@ export default function Drive() {
       time.textContent = fmt(
         phase === "racing" && me.finish === null && !me.out && from !== null ? race.t - from : 0,
       );
-      time.classList.toggle("text-accent", me.lap.invalid);
+      time.classList.toggle("text-red", me.lap.invalid);
       time.classList.toggle("text-paper", !me.lap.invalid);
 
       const ease = Math.min(1, dt * 12);
@@ -1827,7 +1839,7 @@ export default function Drive() {
       // Red when the car can't brake in time for the next corner on these tyres. The limit stops
       // at TOP where there's nothing to brake for.
       const limit = limitAt(atDist(me.p * LENGTH), grip(me.life, me.tyre));
-      speedEl.current!.classList.toggle("text-accent", limit < TOP && car.v > limit + 2);
+      speedEl.current!.classList.toggle("text-red", limit < TOP && car.v > limit + 2);
       const next = nextCorner(me.p);
       if (nextEl.current!.textContent !== next) nextEl.current!.textContent = next;
       const g = gear(car.v);
@@ -1850,7 +1862,7 @@ export default function Drive() {
         const w = flat ? 0 : me.wear[k]!;
         const text = String(Math.round(w * 100));
         if (el.textContent !== text) el.textContent = text;
-        const cls = `${TYRE_CELL} ${flat ? "bg-accent motion-safe:animate-pulse" : wearInk(w, me.temps[k]!)}`;
+        const cls = `${TYRE_CELL} ${flat ? "bg-red motion-safe:animate-pulse" : wearInk(w, me.temps[k]!)}`;
         if (el.className !== cls) el.className = cls;
       });
       tyreText.current!.textContent = `${Math.round(me.life * 100)}%`;
@@ -1886,7 +1898,7 @@ export default function Drive() {
       bar.style.width = `${share}%`;
       bar.style.left = `${gap !== null && gap < 0 ? 50 - share : 50}%`;
       bar.classList.toggle("bg-go", gap !== null && gap < 0);
-      bar.classList.toggle("bg-accent", gap !== null && gap >= 0);
+      bar.classList.toggle("bg-red", gap !== null && gap >= 0);
       deltaText.current!.textContent =
         gap === null ? "–" : `${gap < 0 ? "−" : "+"}${Math.abs(gap / 1000).toFixed(2)}`;
       fitLabel.current!.textContent = me.pit ? "Fitting" : "Next set";
@@ -1939,7 +1951,7 @@ export default function Drive() {
       const limits = limitsEl.current!;
       limits.hidden = !me.strikes;
       limits.lastChild!.textContent = String(me.strikes);
-      limits.classList.toggle("text-accent", me.strikes >= 3);
+      limits.classList.toggle("text-red", me.strikes >= 3);
       limits.classList.toggle("text-slow", me.strikes < 3);
       const hurt = damageEl.current!;
       hurt.hidden = !me.damage;
@@ -2008,6 +2020,8 @@ export default function Drive() {
       otChip.hidden = !me.ot;
       otChip.classList.toggle("bg-lamp", me.ot === "ready");
       otChip.classList.toggle("bg-accent", me.ot === "on");
+      otChip.classList.toggle("text-ink", me.ot === "on");
+      otChip.classList.toggle("text-paper", me.ot !== "on");
       otPad.current!.hidden = me.ot !== "ready" || !p.touch;
       // Green on a lap with Overtake's harvest bonus; the reading goes red while super clipping.
       const bat = batEl.current!;
@@ -2021,7 +2035,7 @@ export default function Drive() {
         wheelAt = t;
         wheel.current?.update(race);
       }
-      batText.current!.classList.toggle("text-accent", me.clipping);
+      batText.current!.classList.toggle("text-red", me.clipping);
       batText.current!.classList.toggle("text-paper", !me.clipping);
       // What you hear (audio.ts): your engine, the three nearest cars, the stands and the tyres.
       // The guns go once any penalty's served.
@@ -2322,7 +2336,7 @@ export default function Drive() {
           className={`pointer-events-none absolute top-2 left-2 flex flex-col items-start gap-1.5 transition-opacity duration-300 md:top-3 md:left-3 ${shown}`}
         >
           <div
-            className={`${hud} ${slantR} flex items-center gap-3 border-l-[3px] border-accent py-1.5 pr-7 pl-2.5 md:py-2`}
+            className={`${hud} flex items-center gap-3 border-l-[3px] border-accent py-1.5 pr-7 pl-2.5 md:py-2`}
           >
             <span ref={posEl} className="disp text-[26px] leading-none md:text-[32px]">
               P{slot}
@@ -2523,6 +2537,38 @@ export default function Drive() {
               Resume
             </button>
           </div>
+          {wall && (
+            <div className="grid gap-4 border-t border-paper/15 pt-3 md:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <p className={label}>Strategy</p>
+                <Plans
+                  view={wall}
+                  pick={(k) => {
+                    const race = raceNow.current();
+                    if (!race) return;
+                    choosePlan(race, k);
+                    setWall({ ...viewOf(race), log: race.log.slice(-8).reverse() });
+                    wheel.current?.update(race);
+                  }}
+                />
+                <p className="text-xs text-soft">
+                  {wall.stop === null ? "No stop planned" : `Box at the end of lap ${wall.stop}`}
+                </p>
+              </div>
+              <div>
+                <p className={label}>Radio</p>
+                <ol className="mt-1 flex max-h-32 flex-col gap-1 overflow-y-auto text-xs leading-snug">
+                  {wall.log.length === 0 && <li className="text-soft">Radio&apos;s quiet.</li>}
+                  {wall.log.map((m, i) => (
+                    <li key={i} className="flex gap-2">
+                      <span className="text-soft tabular-nums">L{m.lap}</span>
+                      {m.text}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          )}
           {pauseRows.length > 0 && (
             <table className="text-sm tabular-nums">
               <thead className={label}>
@@ -2734,9 +2780,7 @@ export default function Drive() {
               Blue
             </span>
           </div>
-          <div
-            className={`${hud} ${slantL} w-48 py-2.5 pr-2.5 pl-5 md:w-60 md:py-3.5 md:pr-3.5 md:pl-6`}
-          >
+          <div className={`${hud} w-48 py-2.5 pr-2.5 pl-5 md:w-60 md:py-3.5 md:pr-3.5 md:pl-6`}>
             <div className="flex gap-0.5" aria-hidden>
               {Array.from({ length: REVS }, (_, k) => (
                 <span
@@ -2776,7 +2820,7 @@ export default function Drive() {
                     pathLength={1}
                     strokeDasharray="1 2"
                     strokeDashoffset={1}
-                    className="stroke-accent"
+                    className="stroke-red"
                   />
                 </g>
               </svg>
@@ -2891,12 +2935,12 @@ export default function Drive() {
                         ref={damageEl}
                         hidden
                         title="Damage"
-                        className="flex items-center gap-1 text-accent"
+                        className="flex items-center gap-1 text-red"
                       >
                         <Wrench className="size-3.5" />
                         <span />
                       </span>
-                      <span ref={frontWingEl} hidden title="Front wing" className="text-accent">
+                      <span ref={frontWingEl} hidden title="Front wing" className="text-red">
                         Wing <span />
                       </span>
                     </div>
@@ -3019,7 +3063,7 @@ export default function Drive() {
           </button>
           <button
             type="button"
-            className={`${padKey} w-28 bg-accent/80 text-sm font-semibold tracking-wide uppercase`}
+            className={`${padKey} w-28 bg-red/80 text-sm font-semibold tracking-wide uppercase`}
             {...hold("brake")}
           >
             Brake
@@ -3033,7 +3077,7 @@ export default function Drive() {
               className={`${panel} pointer-events-auto flex max-h-full w-full max-w-md flex-col p-4`}
             >
               <div className="flex items-baseline justify-between gap-4">
-                <p className={`disp text-xl ${timing.red ? "text-accent" : ""}`}>
+                <p className={`disp text-xl ${timing.red ? "text-red" : ""}`}>
                   {timing.red
                     ? `Red flag · ${Math.ceil(timing.red / 1000)}`
                     : `Q${timing.seg + 1} · ${clock(timing.left)}`}
@@ -3267,9 +3311,9 @@ export default function Drive() {
                               levelRef.current = l;
                               regrid.current();
                             }}
-                            className={`rounded-md p-2.5 text-left ring-1 active:scale-[.98] ${level === l ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+                            className={`min-w-0 rounded-md px-1 py-2.5 text-left ring-1 active:scale-[.98] ${level === l ? "bg-lamp ring-paper" : "ring-paper/25"}`}
                           >
-                            <span className="block text-sm font-semibold">{name}</span>
+                            <span className="block text-[11px] font-semibold">{name}</span>
                             <span className="block text-xs text-soft">{field}</span>
                           </button>
                         ))}
@@ -3362,12 +3406,44 @@ export default function Drive() {
                     {qualified ? "Parc fermé: your qualifying wing. " : ""}
                     <span className="text-paper">{wingText(wing)}</span>
                   </p>
-                  <p className={`${label} mt-1`}>
-                    Team plan{" "}
-                    <span className="text-paper">
-                      {planText(teamPlan(laps, built, tyre, gridRain))}
-                    </span>
-                  </p>
+                  {laps > 1 && (
+                    <div
+                      role="radiogroup"
+                      aria-label="Race plan"
+                      className="mt-2 flex flex-col gap-1"
+                    >
+                      <p className={label}>Race plan</p>
+                      {gridPlans(laps, built, tyre, gridRain).map((p, i, all) => (
+                        <button
+                          key={p.tyres.join()}
+                          type="button"
+                          role="radio"
+                          aria-checked={
+                            all.some((o) => o.tyres.join() === gridPlan)
+                              ? gridPlan === p.tyres.join()
+                              : i === 0
+                          }
+                          onClick={() => {
+                            setGridPlan(p.tyres.join());
+                            gridPlanRef.current = p.tyres.join();
+                          }}
+                          className="flex min-h-9 items-center justify-between gap-2 rounded-sm px-2 text-left text-sm ring-1 ring-paper/20 aria-checked:bg-lamp aria-checked:ring-accent"
+                        >
+                          <span className="flex gap-2">
+                            <span className="text-soft">{planName(i)}</span>
+                            {p.tyres.map((t, k) => (
+                              <span key={k} className={`font-semibold ${TYRE_INK[t]}`}>
+                                {letter(t)}
+                              </span>
+                            ))}
+                          </span>
+                          <span className="text-xs text-soft tabular-nums">
+                            {p.at.length ? `box lap ${p.at.join(", ")}` : "no stop"}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {shownWeather && (
                     <div className="mt-2 rounded-md p-2.5 ring-1 ring-paper/25">
                       <p className="disp text-lg leading-tight">{gridSky.now}</p>
@@ -3667,7 +3743,7 @@ export default function Drive() {
                             <td className="py-1 pl-3 text-right">
                               <span className="hidden text-soft md:inline">P{r.grid} </span>
                               <span
-                                className={`text-xs ${gained > 0 ? "text-go" : gained < 0 ? "text-accent" : "text-soft"}`}
+                                className={`text-xs ${gained > 0 ? "text-go" : gained < 0 ? "text-red" : "text-soft"}`}
                               >
                                 {gained > 0 ? `▲${gained}` : gained < 0 ? `▼${-gained}` : "–"}
                               </span>
