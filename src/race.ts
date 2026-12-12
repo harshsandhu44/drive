@@ -1257,7 +1257,10 @@ export function aiInput(r: Racer, race: Race): Input {
       : r.served
         ? 1 - (s - box) / 6
         : (Math.max(s + look - m, PIT_FROM) - box + 21) / 10;
-    to = pitOffset(i) + PIT_SIDE * WORK * Math.max(0, Math.min(1, k));
+    // The working lane only counts as far as the lane has opened: a first box is close to where
+    // the lane starts, and aiming for it before then is off the tarmac.
+    const open = Math.abs(pitOffset(i)) / (HALF[i]! + 8);
+    to = pitOffset(i) + PIT_SIDE * WORK * Math.max(0, Math.min(1, k)) * open;
     // No unsafe release: at the box until nothing's coming down the fast lane from 20 m back.
     const fast = (o: Racer) => Math.abs(lateral(o.car.x, o.car.y, o.p) - pitOffset(i)) < 2.5;
     const traffic = race.racers.some(

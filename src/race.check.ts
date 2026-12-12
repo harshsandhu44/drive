@@ -505,6 +505,14 @@ const pitStop = (track: Track) => {
   assert.equal(race.racers[0]!.strikes, 0, at("the pit lane isn't track limits"));
 };
 for (const def of TRACKS) pitStop(getTrack(def.id));
+// Driver 1 is on team 0, at the first box, close to where the lane starts: a car stopping there
+// turns for its box once the lane has opened, not before, so the way in isn't track limits.
+for (const def of TRACKS) {
+  const race = solo(1, (r) => (r.stops = [1]), "pro", getTrack(def.id));
+  race.slips = false;
+  run(race, 400, () => race.racers[0]!.laps >= 2);
+  assert.equal(race.racers[0]!.strikes, 0, `${def.name}: the way in to the first box`);
+}
 {
   // A penalty's served at the stop, first: 5 s owed is a 7.5 s stop, and nothing left for the flag.
   const race = solo(2, (r) => {
@@ -1439,7 +1447,9 @@ for (const boxing of [false, true]) {
   assert.ok(race.sc && !race.neutral!.ending, "into the pits under the Safety Car");
   race.sc.run = LENGTH;
   drive(1, () => race.neutral!.ending);
-  drive(60, () => !me.pit);
+  // Out of the lane is out once the stop's served: on the way in the car can leave its edge for a
+  // moment while it turns for its box.
+  drive(60, () => me.stints.length > 1 && !me.pit);
   assert.ok(race.sc, "out of the pits with the Safety Car in this lap");
   assert.ok(teamDriving(race, me) && handingBack(race) === 0, "the team still drives you");
   drive(120, () => handingBack(race) > 0);
