@@ -408,6 +408,8 @@ type Timing = {
 // and whether the grid screen's on it or on a single race.
 const CAREER = "drive-career";
 const MODE = "drive-mode";
+// The circuits left off the next new season's calendar.
+const OFF = "drive-off";
 type Career = {
   series: Level;
   dist: number;
@@ -725,6 +727,13 @@ export default function Drive() {
     write(SEATS, next);
   };
   const [setupPick, setSetupPick] = useState(AS_LISTED);
+  const [off, setOff] = useState<string[]>(() => read(OFF, []));
+  const calendar = CALENDAR.filter((id) => !off.includes(id));
+  const toggleTrack = (id: string) => {
+    const next = off.includes(id) ? off.filter((o) => o !== id) : [...off, id];
+    setOff(next);
+    write(OFF, next);
+  };
   const seats = seatsFor(inCareer, career, level, picks);
   const pickNow = picks[level] ?? AS_LISTED;
 
@@ -2039,8 +2048,13 @@ export default function Drive() {
       <>
         <p className="disp text-xl">New season</p>
         <p className={`${label} mt-1`}>
-          {CALENDAR.length} rounds with BMW, {trackName(CALENDAR[0]!)} to{" "}
-          {trackName(CALENDAR.at(-1)!)}. The series, distance, qualifying and lineup are set for the
+          {calendar.length} rounds with BMW
+          {calendar.length > 0 && (
+            <>
+              , {trackName(calendar[0]!)} to {trackName(calendar.at(-1)!)}
+            </>
+          )}
+          . The series, distance, qualifying and lineup are set for the
           season.
         </p>
         <Choice
@@ -2068,15 +2082,32 @@ export default function Drive() {
           pick={(full) => setSetup({ ...setup, full })}
         />
         <Lineup lv={setup.series} pick={setupPick} set={setSetupPick} />
+        <div className="mt-3">
+          <p className={label}>Circuits</p>
+          <div className="mt-1 grid grid-cols-2 gap-2">
+            {CALENDAR.map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={!off.includes(id)}
+                onClick={() => toggleTrack(id)}
+                className={`min-h-11 rounded-md px-2 text-sm ring-1 active:scale-[.98] ${off.includes(id) ? "text-soft line-through ring-paper/25" : "bg-lamp font-semibold ring-paper"}`}
+              >
+                {trackName(id)}
+              </button>
+            ))}
+          </div>
+        </div>
         <button
           type="button"
           autoFocus
+          disabled={!calendar.length}
           onClick={() => {
-            const c = { ...setup, calendar: CALENDAR, seats: seatsOf(setupPick), rounds: [] };
+            const c = { ...setup, calendar, seats: seatsOf(setupPick), rounds: [] };
             saveCareer(c);
             enterRound(c, trackId);
           }}
-          className="mt-4 min-h-11 w-full rounded-md bg-paper font-semibold text-ink active:scale-[.98]"
+          className="mt-4 min-h-11 w-full rounded-md bg-paper font-semibold text-ink active:scale-[.98] disabled:opacity-40"
         >
           Start season
         </button>
