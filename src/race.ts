@@ -859,7 +859,8 @@ const FW_FIX = 3;
 // it is owed back within this many corners.
 const CUT = 0.3;
 const GIVE_CORNERS = 3;
-// A time penalty for causing a collision: 5 s, or 10 s if the other car punctured or was put out.
+// A time penalty for causing a severe collision (a hit costing the car over DENT m/s): 5 s, or
+// 10 s if the other car punctured or was put out. Minor contact is a racing incident.
 const FOUL = 5000;
 const LIMP_BRAKE = 6;
 // The worst grip the corner profiles go down to (track.ts).
@@ -2704,7 +2705,7 @@ function wake(race: Race, r: Racer) {
 
 // Contact between cars: the one behind (not alongside, with the cars' centres over half a car
 // apart along the track) is at fault, a racing incident otherwise. It breaks its front wing, and
-// in a race it's a time penalty, double if the car ahead punctured or was put out. Not behind the
+// in a race a severe one is a time penalty, double if the car ahead punctured or was put out. Not behind the
 // Safety Car or in the pit lane.
 function collision(race: Race, x: Racer, y: Racer, loss: number[], flat: boolean[]) {
   if (!race.incidents) return;
@@ -2713,7 +2714,8 @@ function collision(race: Race, x: Racer, y: Racer, loss: number[], flat: boolean
   const [rear, ahead, hit, was] = gap > 0 ? [y, x, loss[1]!, flat[0]!] : [x, y, loss[0]!, flat[1]!];
   if (rear.pit || ahead.pit || rear.finish !== null) return;
   if (hit > FW_HIT) rearWing(race, rear, hit);
-  if (race.session || race.laps === 1 || race.neutral || race.t - rear.foulT < 3000) return;
+  if (hit <= DENT || race.session || race.laps === 1 || race.neutral || race.t - rear.foulT < 3000)
+    return;
   rear.foulT = race.t;
   penalise(
     race,

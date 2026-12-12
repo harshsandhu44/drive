@@ -1295,7 +1295,7 @@ const onTarmac = (r: Race["racers"][number]) =>
 // or put the other out), and its front wing breaks, or comes off in a big one; alongside it's a
 // racing incident. The next stop fits a new wing.
 {
-  const hit = (behind: number) => {
+  const hit = (behind: number, v = 40) => {
     const race = incident([10, 11]);
     const [a, b] = race.racers as [Race["racers"][number], Race["racers"][number]];
     for (const r of race.racers) r.launch = Infinity;
@@ -1304,7 +1304,7 @@ const onTarmac = (r: Race["racers"][number]) =>
       Object.assign(r.car, { x, y, h: dirAt(m / LENGTH), v });
       r.p = nearest(x, y).p;
     };
-    put(a, 4000 - behind, 40);
+    put(a, 4000 - behind, v);
     put(b, 4000, 22);
     run(race, DT);
     return { race, a, b };
@@ -1324,6 +1324,10 @@ const onTarmac = (r: Race["racers"][number]) =>
   const before = a.penalty;
   run(race, DT);
   assert.equal(a.penalty, before, "one contact is one penalty");
+  // A tap, well under DENT, is a racing incident that only bends the wing.
+  const tap = hit(4, 22 + 5);
+  assert.equal(tap.a.penalty, 0, `minor contact isn't penalised (${tap.a.penalty})`);
+  assert.ok(tap.a.frontWing < 1, "though the wing's bent");
   const alongside = hit(1);
   assert.equal(alongside.a.penalty + alongside.b.penalty, 0, "alongside is a racing incident");
   const grip = (r: typeof a) => carGrip(race, r);
