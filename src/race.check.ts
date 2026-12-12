@@ -1690,6 +1690,47 @@ for (const boxing of [false, true]) {
   assert.equal(pass(100, 15, 3), 0, "one still a car's length behind does, whoever it is");
   assert.equal(pass(100, 8, 0, 55), 0, "and no one pulls out once the zone's begun");
 }
+// Defending, F1's way: a car behind that pulls out is covered with one move on the straight; a
+// switch back isn't followed, a car alongside isn't moved across, and by the braking zone the
+// defender's back on the line.
+{
+  const turn = monza.CORNERS.find((c) => c.name === "Ascari")!.turnIn;
+  const setup = (aggression: number, behind: number, side: number, from = 500) => {
+    const race = incident([4, 10]);
+    const [me, ahead] = race.racers as [Race["racers"][number], Race["racers"][number]];
+    const place = (r: typeof me, d: number, off: number) => {
+      const m = turn - from + d;
+      const [x, y] = pointAt(m, LEVELS.pro.line * RACING[atDist(m)]! + off);
+      Object.assign(r.car, { x, y, h: dirAt((m + LENGTH) / LENGTH), v: 70 });
+      [r.p, r.launch, r.dist] = [nearest(x, y).p, 0, m];
+    };
+    place(ahead, 0, 0);
+    place(me, -behind, side);
+    race.t = 1000;
+    const seat = driver(race, ahead.id);
+    const step = () => {
+      const was = seat.aggression;
+      seat.aggression = aggression;
+      aiInput(ahead, race);
+      seat.aggression = was;
+      return ahead.defend;
+    };
+    return { step, move: (off: number, d = -behind) => place(me, d, off), place, ahead };
+  };
+  const right = setup(100, 10, 3);
+  assert.ok(right.step() > 1, "it moves to the side you pull out to");
+  right.move(-3);
+  assert.ok(right.step() > 1, "once: switching back isn't followed");
+  assert.ok(setup(100, 10, -3).step() < -1, "either side");
+  assert.equal(setup(100, 10, 0).step(), 0, "no move for a car still in the tow");
+  assert.equal(setup(100, 3, 3).step(), 0, "nor across a car alongside");
+  assert.equal(setup(100, 60, 3).step(), 0, "nor for one too far back to try");
+  assert.equal(setup(100, 10, 3, 150).step(), 0, "nor under braking");
+  const zone = setup(100, 10, 3);
+  zone.step();
+  zone.place(zone.ahead, 350, 0);
+  assert.equal(zone.step(), 0, "back on the line for the corner");
+}
 // Called in while you're in the pits under it, the team drives you out and on until the Safety
 // Car's gone, then hands back with the call it held.
 {
@@ -1723,7 +1764,8 @@ for (const boxing of [false, true]) {
   drive(60, () => me.stints.length > 1 && !me.pit);
   assert.ok(race.sc, "out of the pits with the Safety Car in this lap");
   assert.ok(teamDriving(race, me) && handingBack(race) === 0, "the team still drives you");
-  drive(120, () => handingBack(race) > 0);
+  // It can have most of a lap to run to the pit entry.
+  drive(200, () => handingBack(race) > 0);
   assert.ok(!race.sc, "and hands back once it's gone");
   const said = race.msgs.filter((m) => m.kind === "radio").at(-1)?.text ?? "";
   assert.ok(said.startsWith("Safety Car's in this lap."), "with the call it held");

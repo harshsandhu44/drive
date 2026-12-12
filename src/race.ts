@@ -147,6 +147,10 @@ const PULL = 12;
 // A car's width and a metre, centre to centre: the room a computer car leaves one alongside,
 // and how far over it pulls out to pass.
 const SPACE = 2 * CAR_HALF_WIDTH + 1;
+// Defending: a car this close behind (centre to centre, m) that pulls out is covered; the chance
+// is the driver's aggression and this on top.
+const THREAT = 30;
+const COVER_NERVE = 25;
 // Centre to centre, how close a computer car runs behind another at the same speed: tucked up
 // for the tow at 60 m/s and over, and 4 m more by 20 m/s, as through a slow corner cars sit at an
 // angle to each other and the gap round the lap understates how close their corners are.
@@ -1020,6 +1024,10 @@ export type Racer = {
   rolled: number;
   // A pass in progress into the braking zone it's rolled for, pressed on with (see aiInput).
   commit: boolean;
+  // Defending: the lane (offset from the line) moved to, or 0, and the lap and corner the one
+  // move before it was decided on.
+  defend: number;
+  defendAt: number;
   // In another car's wake: the top speed its tow adds and the share of grip its dirty air takes.
   tow: number;
   dirty: number;
@@ -1273,6 +1281,8 @@ export function newRace(
       mistake: -1,
       rolled: -1,
       commit: false,
+      defend: 0,
+      defendAt: -1,
       tow: 0,
       dirty: 0,
       slide: 0,
@@ -1493,6 +1503,39 @@ export function aiInput(r: Racer, race: Race): Input {
       race.racers.some(level) &&
       roll < driver(race, r.id).aggression;
   }
+  // Defending, as F1 allows it: one move on the straight, to the side a car close behind for the
+  // same place has pulled out to, never across one already alongside (which gets a car's width
+  // below), and never under braking: back to the line before the corner.
+  const racing =
+    race.laps > 1 && !race.session && !race.neutral && !r.held && !r.pitting && !r.blue;
+  if (!racing || inZone || r.lane || r.finish !== null) r.defend = 0;
+  else {
+    const next = CORNERS.findIndex((c) => c.turnIn > m);
+    const key = r.laps * 100 + Math.max(0, next);
+    if (key !== r.defendAt) {
+      r.defend = 0;
+      const threat = race.racers.find((o) => {
+        const d = gap(o);
+        return (
+          o !== r &&
+          !o.out &&
+          !o.pit &&
+          !o.unlap &&
+          Math.abs(o.dist - r.dist) < LENGTH / 2 &&
+          d > -THREAT &&
+          d < -2 * CAR_HALF_LENGTH &&
+          Math.abs(off(o) - mine) > CAR_HALF_WIDTH
+        );
+      });
+      if (threat) {
+        const roll =
+          ((Math.imul(r.id + 7, 2246822519) ^ Math.imul(key + 1, 3266489917)) >>> 0) % 100;
+        r.defendAt = key;
+        if (roll < driver(race, r.id).aggression + COVER_NERVE)
+          r.defend = Math.max(-SPACE, Math.min(SPACE, off(threat)));
+      }
+    }
+  }
   // Lanes are offsets from the line, kept on the tarmac.
   const room = HALF[i]! - 1.5;
   const base = line * RACING[i]!;
@@ -1554,7 +1597,7 @@ export function aiInput(r: Racer, race: Race): Input {
     } else if (r.lane && race.t > r.laneT && !bySc && !r.commit && !ahead(lat(0) - base, -10))
       r.lane = 0;
     // Shown the blue flag, over to the side away from the faster car.
-    to = lat(r.blue ? r.blue * SPACE : r.lane);
+    to = lat(r.blue ? r.blue * SPACE : r.lane || r.defend);
     // Behind a car where it is now, at a safe distance: looking far enough ahead to stop for a
     // queue at a hairpin.
     const front = ahead(mine, 0, 120);
