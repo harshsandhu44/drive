@@ -2157,14 +2157,14 @@ export default function Drive() {
         <Lineup lv={setup.series} pick={setupPick} set={setSetupPick} />
         <div className="mt-3">
           <p className={label}>Circuits</p>
-          <div className="mt-1 grid grid-cols-2 gap-2">
+          <div className="mt-1 grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-1.5">
             {CALENDAR.map((id) => (
               <button
                 key={id}
                 type="button"
                 aria-pressed={!off.includes(id)}
                 onClick={() => toggleTrack(id)}
-                className={`min-h-11 rounded-md px-2 text-sm ring-1 active:scale-[.98] ${off.includes(id) ? "text-soft line-through ring-paper/25" : "bg-lamp font-semibold ring-paper"}`}
+                className={`min-h-11 rounded-md px-2 text-sm ring-1 active:scale-[.98] lg:min-h-9 lg:px-1 ${off.includes(id) ? "text-soft line-through ring-paper/25" : "bg-lamp font-semibold ring-paper"}`}
               >
                 {trackName(id)}
               </button>
@@ -2977,7 +2977,7 @@ export default function Drive() {
         {grid && status === "ready" && !result && (
           <div className="absolute inset-0 grid place-items-center bg-ink/40 p-4">
             <div
-              className={`${panel} max-h-full w-full max-w-sm overflow-y-auto p-4 md:max-w-lg md:p-5`}
+              className={`${panel} max-h-full w-full max-w-sm overflow-y-auto p-4 md:max-w-lg md:p-5 lg:max-w-[1200px] lg:columns-3 lg:gap-x-5 lg:p-4 lg:[&>*]:break-inside-avoid`}
             >
               <div role="radiogroup" aria-label="Mode" className="mb-3 grid grid-cols-2 gap-2">
                 {(
@@ -3079,12 +3079,12 @@ export default function Drive() {
                                 setStatus("loading");
                                 setTrackId(t.id);
                               }}
-                              className={`rounded-md p-2 text-left ring-1 active:scale-[.98] ${trackId === t.id ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+                              className={`rounded-md p-2 text-left ring-1 active:scale-[.98] lg:p-1.5 ${trackId === t.id ? "bg-lamp ring-paper" : "ring-paper/25"}`}
                             >
                               <svg
                                 viewBox={`0 0 ${b.w} ${b.h}`}
                                 aria-hidden="true"
-                                className="h-9 w-full"
+                                className="h-9 w-full lg:h-6"
                               >
                                 <path
                                   d={thumb}
@@ -3095,7 +3095,9 @@ export default function Drive() {
                                   vectorEffect="non-scaling-stroke"
                                 />
                               </svg>
-                              <span className="mt-1.5 block truncate text-xs">{t.name}</span>
+                              <span className="mt-1.5 block truncate text-xs lg:mt-1 lg:text-[11px]">
+                                {t.name}
+                              </span>
                             </button>
                           );
                         })}
@@ -3175,13 +3177,13 @@ export default function Drive() {
                         role="radio"
                         aria-checked={tyre === t}
                         onClick={() => setTyre(t)}
-                        className={`rounded-md p-2.5 text-left ring-1 active:scale-[.98] ${tyre === t ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+                        className={`rounded-md p-2.5 text-left ring-1 active:scale-[.98] lg:p-2 ${tyre === t ? "bg-lamp ring-paper" : "ring-paper/25"}`}
                       >
                         <span className={`disp block text-xl leading-none ${TYRE_INK[t]}`}>
                           {letter(t)}
                         </span>
                         <span className="mt-1.5 block text-sm">{TYRES[t].name.slice(0, -1)}</span>
-                        <span className="block text-xs text-soft">
+                        <span className="block text-xs text-soft lg:text-[11px] lg:leading-tight">
                           {blurb(t, stintLaps(t, laps, built))}
                         </span>
                       </button>
