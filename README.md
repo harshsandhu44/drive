@@ -11,18 +11,22 @@ built with Next.js and three.js.
 
 ## Controls
 
-| Key       | Action                 |
-| --------- | ---------------------- |
-| ↑ / W     | Gas                    |
-| ↓ / S     | Brake, reverse         |
-| ← → / A D | Steer                  |
-| 1–3       | Pick the next tyres    |
-| [ ]       | Wing                   |
-| Space     | Overtake               |
-| E         | Team drives            |
-| B         | Box (team driving)     |
-| F         | Skip (team driving)    |
-| P / R / T | Pause, restart, timing |
+| Key       | Action                   |
+| --------- | ------------------------ |
+| ↑ / W     | Gas                      |
+| ↓ / S     | Brake, reverse           |
+| ← → / A D | Steer                    |
+| 1–3       | Pick the next tyres      |
+| [ ]       | Wing                     |
+| Space     | Overtake                 |
+| C         | Boost (hold)             |
+| G         | Recharge                 |
+| Q         | Next wheel page          |
+| Y / U     | Tyres are gone, stay out |
+| E         | Team drives              |
+| B         | Box this lap             |
+| F         | Skip (team driving)      |
+| P / R / T | Pause, restart, timing   |
 
 ## Development
 
@@ -36,7 +40,7 @@ pnpm check-types
 pnpm build
 ```
 
-The `src/*.check.ts` files are standalone self-checks for the race, season, track and weather logic.
+The `src/*.check.ts` files are standalone self-checks for the race, season, track, weather and lap delta logic.
 Run one with `node src/track.check.ts`.
 
 ## Releases

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { assist, guide, type Line } from "@/assist";
+import { Wheel, type WheelHandle } from "@/components/wheel";
+import { deltaTimer } from "@/delta";
 import { createAudio, MIX, rpm, type Audio, type Mix } from "@/audio";
 import {
   Bolt,
@@ -26,7 +28,7 @@ import {
   CAP,
   CARS,
   CHATTER,
-  choosePlan,
+  planOptions,
   reply,
   CORNERS,
   DISTANCES,
@@ -284,7 +286,7 @@ const CONTROLS: [string[], string][] = [
   [["Space"], "Overtake"],
   [["C"], "Boost"],
   [["G"], "Recharge"],
-  [["V"], "Next plan"],
+  [["Q"], "Wheel page"],
   [["Y"], "Tyres are gone"],
   [["U"], "Stay out"],
   [["B"], "Box"],
@@ -315,7 +317,7 @@ const RULES: [string, string][] = [
   ],
   [
     "Safety Car & failures",
-    "Cars break down (about one in twenty-five a race, yours too), crash out on a big hit, take lasting damage from smaller ones, and puncture from contact or a set run to nothing; a puncture costs grip, not top speed, until you box, its wheel blinking red. A car stopped off the track brings the Virtual Safety Car: everyone is held to the same speed. A crash, or a car stopped on the track, brings the Safety Car: the field queues behind it with no passing, and racing starts again at the line once it's gone in. The team drives your car under both and hands it back as either ends, after a three-second countdown: press E (or Auto) any time in a race and the team drives until you press it again, boxing as it calls, with B to call a stop off, and no lap it drives can set your record; press B (or Box) to have it take you in, as a stop under either costs less, and F (or Skip) to fast-forward to the countdown. With more than three laps to go, lapped cars are waved past the queue to its back first (the team drives you through), and the Safety Car comes in once the last is back. When a car a lap up catches you, the blue flag lets it by; pass it again and pull away, and you've unlapped yourself. Run into the back of a car and you're at fault, unless you were already alongside. A tap is fine, but a hard hit is 5 s, or 10 s if it punctures or is put out, and your front wing breaks, or comes off in a big hit, costing grip until a stop fits a new one, a few seconds longer. A trip off the track that saves time is a shortcut and 5 s; take a place on it and you must give it back within three corners or it's 10 s. None of this applies in qualifying or behind the Safety Car.",
+    "Cars break down (about one in twenty-five a race, yours too), crash out on a big hit, take lasting damage from smaller ones, and puncture from contact or a set run to nothing; a puncture costs grip, not top speed, until you box, its wheel blinking red. A car stopped off the track brings the Virtual Safety Car: everyone is held to the same speed. A crash, or a car stopped on the track, brings the Safety Car: it leaves the pit lane, waves past whoever it picks up ahead of the leader, and the field queues behind it with no passing, and racing starts again at the line once it's gone in. The team drives your car under both and hands it back as either ends, after a three-second countdown: press E (or Auto) any time in a race and the team drives until you press it again, boxing as it calls, with B to call a stop off, and no lap it drives can set your record; press B (or Box) to have it take you in, as a stop under either costs less, and F (or Skip) to fast-forward to the countdown. With more than three laps to go, lapped cars are waved past the queue to its back first (the team drives you through), and the Safety Car comes in once the last is back. When a car a lap up catches you, the blue flag lets it by; pass it again and pull away, and you've unlapped yourself. Run into the back of a car and you're at fault, unless you were already alongside. A tap is fine, but a hard hit is 5 s, or 10 s if it punctures or is put out, and your front wing breaks, or comes off in a big hit, costing grip until a stop fits a new one, a few seconds longer. A trip off the track that saves time is a shortcut and 5 s; take a place on it and you must give it back within three corners or it's 10 s. None of this applies in qualifying or behind the Safety Car.",
   ],
   [
     "Career",
@@ -806,7 +808,14 @@ export default function Drive() {
   const fitLabel = useRef<HTMLSpanElement>(null);
   const fitEls = useRef<HTMLButtonElement[]>([]);
   // The touch controls' state, read by the frame loop. `touch` is whether they drive the car.
-  const pad = useRef({ touch: false, left: false, right: false, brake: false, ot: false });
+  const pad = useRef({
+    touch: false,
+    left: false,
+    right: false,
+    brake: false,
+    ot: false,
+    boost: false,
+  });
   const tyreName = useRef<HTMLSpanElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const map = useRef<HTMLCanvasElement>(null);
@@ -839,6 +848,9 @@ export default function Drive() {
   const lightsEl = useRef<HTMLDivElement>(null);
   const bannerEl = useRef<HTMLDivElement>(null);
   const speedEl = useRef<HTMLSpanElement>(null);
+  const deltaBar = useRef<HTMLSpanElement>(null);
+  const deltaText = useRef<HTMLSpanElement>(null);
+  const wingWrap = useRef<HTMLDivElement>(null);
   const nextEl = useRef<HTMLSpanElement>(null);
   const gearEl = useRef<HTMLSpanElement>(null);
   const thrEl = useRef<SVGPathElement>(null);
@@ -860,6 +872,11 @@ export default function Drive() {
   const otPad = useRef<HTMLButtonElement>(null);
   const batEl = useRef<HTMLSpanElement>(null);
   const batText = useRef<HTMLSpanElement>(null);
+  const harvestEl = useRef<HTMLSpanElement>(null);
+  const rechargeEl = useRef<HTMLButtonElement>(null);
+  const wheel = useRef<WheelHandle>(null);
+  const wheelBox = useRef<() => void>(() => {});
+  const raceNow = useRef<() => Race | null>(() => null);
   const rainEl = useRef<HTMLDivElement>(null);
   const limitsEl = useRef<HTMLDivElement>(null);
   const rcEl = useRef<HTMLDivElement>(null);
@@ -875,6 +892,18 @@ export default function Drive() {
     return {
       onPointerDown: () => Object.assign(pad.current, { [k]: true, touch: true }),
       onPointerUp: up,
+      onPointerCancel: up,
+      onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
+    };
+  };
+
+  // Holding a wheel button: unlike the touch controls, a press doesn't take the car off the keys.
+  const press = (k: "ot" | "boost") => {
+    const up = () => (pad.current[k] = false);
+    return {
+      onPointerDown: () => (pad.current[k] = true),
+      onPointerUp: up,
+      onPointerLeave: up,
       onPointerCancel: up,
       onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
     };
@@ -981,6 +1010,9 @@ export default function Drive() {
     let brk = 0;
     let board = 0;
     let msgAt = -Infinity;
+    // When the wheel last read the race.
+    let wheelAt = 0;
+    const lapGap = deltaTimer(track.LENGTH);
     let mode: number = read(TOWER, 0);
     // Your place at the last board, and whether you were stopped at the box last frame, for the
     // sound.
@@ -1022,6 +1054,10 @@ export default function Drive() {
 
     const ac = new AbortController();
     const on = { signal: ac.signal };
+    raceNow.current = () => race;
+    // Box: ask for one, or while the team drives, take it up or call it off.
+    wheelBox.current = () =>
+      teamDriving(race, race.racers[0]!) ? boxIt.current() : reply(race, "box");
     const key = (e: KeyboardEvent) => KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
     window.addEventListener(
       "keydown",
@@ -1035,17 +1071,10 @@ export default function Drive() {
           return drawBoard();
         }
         if (e.key === "[" || e.key === "]") return fitWing.current(e.key === "]" ? 1 : -1);
-        if (l === "b")
-          return teamDriving(race, race.racers[0]!) ? boxIt.current() : reply(race, "box");
+        if (l === "b") return wheelBox.current();
         if (l === "y") return reply(race, "tyres");
         if (l === "u") return reply(race, "stay");
-        if (l === "v") {
-          const me = race.racers[0]!;
-          const at = me.options.findIndex(
-            (o) => o.tyres.join() === (me.offer?.tyres ?? me.choice)?.join(),
-          );
-          return choosePlan(race, me.offer ? at : (at + 1) % (me.options.length || 1));
-        }
+        if (l === "q") return wheel.current?.next();
         if (l === "e") return autoIt.current();
         if (l === "g") return void (race.racers[0]!.recharge = !race.racers[0]!.recharge);
         if (l === "f") return ffIt.current();
@@ -1378,6 +1407,8 @@ export default function Drive() {
       const plan = teamPlan(race.laps, track, t, teamWater(race, 0));
       [me.tyre, me.stints, me.stops, me.plan] = [t, [t], plan.at, plan.tyres];
       [me.wing, me.nextWing] = [wingRef.current, wingRef.current];
+      me.choice = null;
+      if (race.laps > 1) planOptions(race);
       drawBoard();
       launch();
     };
@@ -1593,7 +1624,7 @@ export default function Drive() {
       const steer = p.touch ? +p.right - +p.left : +keys.has("right") - +keys.has("left");
       const gas = p.touch ? !p.brake : keys.has("up");
       const brake = p.touch ? p.brake : keys.has("down");
-      const ot = p.touch ? p.ot : keys.has("ot");
+      const ot = p.ot || keys.has("ot");
 
       if (phase === "lights" && !paused) {
         const lit = Math.min(5, Math.floor((t - phaseAt) / 1000));
@@ -1615,7 +1646,7 @@ export default function Drive() {
         // Before your tick: a lap that ends after every computer car's would otherwise already
         // read as over, and the classification would never come.
         const over = quali?.every((q) => q.done);
-        const raw = { gas, brake, steer, ot, boost: keys.has("boost") };
+        const raw = { gas, brake, steer, ot, boost: p.boost || keys.has("boost") };
         const sess = race.session;
         // Simulating: the team drives your car through SKIP frames first.
         if (simming)
@@ -1847,6 +1878,17 @@ export default function Drive() {
         !me.out &&
         !(me.pit && me.served);
       fitWrap.current!.hidden = !fitting;
+      wingWrap.current!.hidden = !fitting;
+      // The delta bar: left and green when you're up on your best lap, a second to the end.
+      const gap = lapGap(me.dist, race.t, me.best);
+      const bar = deltaBar.current!;
+      const share = gap === null ? 0 : Math.min(1, Math.abs(gap) / 1000) * 50;
+      bar.style.width = `${share}%`;
+      bar.style.left = `${gap !== null && gap < 0 ? 50 - share : 50}%`;
+      bar.classList.toggle("bg-go", gap !== null && gap < 0);
+      bar.classList.toggle("bg-accent", gap !== null && gap >= 0);
+      deltaText.current!.textContent =
+        gap === null ? "–" : `${gap < 0 ? "−" : "+"}${Math.abs(gap / 1000).toFixed(2)}`;
       fitLabel.current!.textContent = me.pit ? "Fitting" : "Next set";
       if (fitting)
         fitEls.current.forEach((b, i) => {
@@ -1973,6 +2015,12 @@ export default function Drive() {
       bat.classList.toggle("bg-go", me.laps === me.bonusLap);
       bat.classList.toggle("bg-paper", me.laps !== me.bonusLap);
       batText.current!.textContent = `${me.charge.toFixed(1)} MJ`;
+      harvestEl.current!.textContent = `${me.harvested.toFixed(1)} MJ`;
+      rechargeEl.current!.setAttribute("aria-pressed", String(me.recharge));
+      if (t - wheelAt > 250) {
+        wheelAt = t;
+        wheel.current?.update(race);
+      }
       batText.current!.classList.toggle("text-accent", me.clipping);
       batText.current!.classList.toggle("text-paper", !me.clipping);
       // What you hear (audio.ts): your engine, the three nearest cars, the stands and the tyres.
@@ -2700,6 +2748,15 @@ export default function Drive() {
                 />
               ))}
             </div>
+            <div className="mt-2 flex items-center gap-2" title="Delta to your best lap">
+              <span className="relative h-1 flex-1 overflow-hidden rounded-full bg-lamp">
+                <span ref={deltaBar} className="absolute inset-y-0" />
+                <span className="absolute inset-y-0 left-1/2 w-px bg-paper/60" />
+              </span>
+              <span ref={deltaText} className="w-12 text-right text-xs tabular-nums">
+                –
+              </span>
+            </div>
             <div className="relative mt-1.5">
               <svg viewBox="0 10 200 112" className="block w-full" aria-hidden>
                 <g fill="none" strokeWidth="7">
@@ -2735,117 +2792,188 @@ export default function Drive() {
                 </span>
               </div>
             </div>
-            {/* Each tyre's life as the car carries them, front at the top: blue while cold. */}
-            <div className="mt-2 flex items-center gap-3 text-xs text-soft">
-              <div
-                className="grid grid-cols-[auto_auto_auto] items-center gap-x-1.5 gap-y-1"
-                aria-hidden
-              >
-                <Chassis className="col-start-2 row-span-2 row-start-1 h-9 w-4 text-paper/30" />
-                {CORNERS.map((c, k) => (
-                  <span
-                    key={c}
-                    ref={(el) => {
-                      if (el) tyreEls.current[k] = el;
-                    }}
-                    style={{ gridColumn: k % 2 ? 3 : 1, gridRow: k < 2 ? 1 : 2 }}
-                    className={`${TYRE_CELL} bg-go`}
-                  >
-                    100
-                  </span>
-                ))}
-              </div>
-              <div className="ml-auto flex flex-col items-end gap-1">
-                <span className="flex items-center gap-2">
-                  <span ref={tyreName} title="Compound" className="text-slow">
-                    <Roundel letter="M" />
-                  </span>
-                  <span className="flex items-center gap-1 text-paper" title="Rear wing">
-                    <Wing className="size-3.5 text-soft" />
-                    <span ref={wingEl}>W3</span>
-                  </span>
-                </span>
-                <span>
-                  Tyres{" "}
-                  <span ref={tyreText} className="text-paper">
-                    100%
-                  </span>
-                </span>
-                <span
-                  ref={damageEl}
-                  hidden
-                  title="Damage"
-                  className="flex items-center gap-1 text-accent"
-                >
-                  <Wrench className="size-3.5" />
-                  <span />
-                </span>
-                <span ref={frontWingEl} hidden title="Front wing" className="text-accent">
-                  Wing <span />
-                </span>
-              </div>
-            </div>
-            <div className="mt-2 grid grid-cols-[auto_1fr_auto] items-center gap-x-2 text-xs text-soft">
-              <span>
-                <Bolt className="size-3.5" />
-                <span className="sr-only">Battery</span>
-              </span>
-              <span className="h-1 rounded-full bg-lamp">
-                <span ref={batEl} className="block h-full origin-left rounded-full bg-paper" />
-              </span>
-              <span ref={batText} className="w-12 text-right whitespace-nowrap text-paper">
-                6.0 MJ
-              </span>
-            </div>
             <div
               ref={rainEl}
               hidden
               title="Forecast: your team's read of the water on the coming laps, and the chance of rain"
               className="mt-1.5 text-xs whitespace-nowrap text-soft tabular-nums"
             />
-            <div ref={fitWrap} hidden className="pointer-events-auto mt-2 flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5">
-                <span ref={fitLabel} className="mr-auto text-xs whitespace-nowrap text-soft">
-                  Next set
-                </span>
-                {tyres.map((t, i) => (
-                  <button
-                    key={t}
-                    ref={(el) => {
-                      if (el) fitEls.current[i] = el;
-                    }}
-                    type="button"
-                    aria-label={TYRES[t].name}
-                    aria-pressed="false"
-                    onClick={() => fit.current(t)}
-                    className={`h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25 ${TYRE_INK[t]}`}
+            <Wheel
+              ref={wheel}
+              race={() => raceNow.current()}
+              power={
+                <>
+                  <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 text-xs text-soft">
+                    <span>
+                      <Bolt className="size-3.5" />
+                      <span className="sr-only">Battery</span>
+                    </span>
+                    <span className="h-1 rounded-full bg-lamp">
+                      <span
+                        ref={batEl}
+                        className="block h-full origin-left rounded-full bg-paper"
+                      />
+                    </span>
+                    <span ref={batText} className="w-12 text-right whitespace-nowrap text-paper">
+                      4.0 MJ
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-xs text-soft">
+                    Harvested this lap
+                    <span className="text-paper tabular-nums">
+                      <span ref={harvestEl}>0.0 MJ</span> / 8.5
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-1">
+                    <button
+                      ref={rechargeEl}
+                      type="button"
+                      aria-pressed="false"
+                      title="G"
+                      onClick={() => {
+                        const me = raceNow.current()?.racers[0];
+                        if (me) me.recharge = !me.recharge;
+                      }}
+                      className="min-h-9 rounded-sm text-xs font-semibold ring-1 ring-paper/25 aria-pressed:bg-go aria-pressed:text-ink"
+                    >
+                      Recharge
+                    </button>
+                    <button
+                      type="button"
+                      title="Hold C"
+                      className="min-h-9 touch-none rounded-sm text-xs font-semibold ring-1 ring-paper/25 active:bg-paper active:text-ink"
+                      {...press("boost")}
+                    >
+                      Boost
+                    </button>
+                  </div>
+                </>
+              }
+              tyres={
+                <>
+                  {/* Each tyre's life as the car carries them, front at the top: blue while cold. */}
+                  <div className="flex items-center gap-3 text-xs text-soft">
+                    <div
+                      className="grid grid-cols-[auto_auto_auto] items-center gap-x-1.5 gap-y-1"
+                      aria-hidden
+                    >
+                      <Chassis className="col-start-2 row-span-2 row-start-1 h-9 w-4 text-paper/30" />
+                      {CORNERS.map((c, k) => (
+                        <span
+                          key={c}
+                          ref={(el) => {
+                            if (el) tyreEls.current[k] = el;
+                          }}
+                          style={{ gridColumn: k % 2 ? 3 : 1, gridRow: k < 2 ? 1 : 2 }}
+                          className={`${TYRE_CELL} bg-go`}
+                        >
+                          100
+                        </span>
+                      ))}
+                    </div>
+                    <div className="ml-auto flex flex-col items-end gap-1">
+                      <span className="flex items-center gap-2">
+                        <span ref={tyreName} title="Compound" className="text-slow">
+                          <Roundel letter="M" />
+                        </span>
+                        <span className="flex items-center gap-1 text-paper" title="Rear wing">
+                          <Wing className="size-3.5 text-soft" />
+                          <span ref={wingEl}>W3</span>
+                        </span>
+                      </span>
+                      <span>
+                        Tyres{" "}
+                        <span ref={tyreText} className="text-paper">
+                          100%
+                        </span>
+                      </span>
+                      <span
+                        ref={damageEl}
+                        hidden
+                        title="Damage"
+                        className="flex items-center gap-1 text-accent"
+                      >
+                        <Wrench className="size-3.5" />
+                        <span />
+                      </span>
+                      <span ref={frontWingEl} hidden title="Front wing" className="text-accent">
+                        Wing <span />
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    ref={fitWrap}
+                    hidden
+                    className="pointer-events-auto mt-2 flex flex-col gap-1.5"
                   >
-                    {letter(t)}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="mr-auto text-xs whitespace-nowrap text-soft">Next wing</span>
-                <button
-                  type="button"
-                  aria-label="Less wing"
-                  onClick={() => fitWing.current(-1)}
-                  className="h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25"
-                >
-                  −
-                </button>
-                <span ref={wingNext} className="w-9 text-center text-sm font-semibold">
-                  W3
-                </span>
-                <button
-                  type="button"
-                  aria-label="More wing"
-                  onClick={() => fitWing.current(1)}
-                  className="h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25"
-                >
-                  +
-                </button>
-              </div>
+                    <div className="flex items-center gap-1.5">
+                      <span ref={fitLabel} className="mr-auto text-xs whitespace-nowrap text-soft">
+                        Next set
+                      </span>
+                      {tyres.map((t, i) => (
+                        <button
+                          key={t}
+                          ref={(el) => {
+                            if (el) fitEls.current[i] = el;
+                          }}
+                          type="button"
+                          aria-label={TYRES[t].name}
+                          aria-pressed="false"
+                          onClick={() => fit.current(t)}
+                          className={`h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25 ${TYRE_INK[t]}`}
+                        >
+                          {letter(t)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              }
+            />
+            <div
+              ref={wingWrap}
+              hidden
+              className="pointer-events-auto mt-2 flex items-center gap-1.5"
+            >
+              <span className="mr-auto text-xs whitespace-nowrap text-soft">Next wing</span>
+              <button
+                type="button"
+                aria-label="Less wing"
+                onClick={() => fitWing.current(-1)}
+                className="h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25"
+              >
+                −
+              </button>
+              <span ref={wingNext} className="w-9 text-center text-sm font-semibold">
+                W3
+              </span>
+              <button
+                type="button"
+                aria-label="More wing"
+                onClick={() => fitWing.current(1)}
+                className="h-8 w-9 rounded-sm text-sm font-semibold ring-1 ring-paper/25"
+              >
+                +
+              </button>
+            </div>
+            <div className="pointer-events-auto mt-2 grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                title="B"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => wheelBox.current()}
+                className="min-h-9 rounded-sm text-xs font-semibold tracking-wide uppercase ring-1 ring-paper/25 active:scale-[.96]"
+              >
+                Box
+              </button>
+              <button
+                type="button"
+                title="Space"
+                className="min-h-9 touch-none rounded-sm text-xs font-semibold tracking-wide uppercase ring-1 ring-paper/25 active:bg-paper active:text-ink"
+                {...press("ot")}
+              >
+                Overtake
+              </button>
             </div>
           </div>
         </div>
