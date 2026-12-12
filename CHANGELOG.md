@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.14.0](https://github.com/harshsandhu44/drive/compare/v1.13.0...v1.14.0) (2026-12-12)
+
+
+### Features
+
+* **drive:** choose between strategy plans and answer the pit wall ([2b059d6](https://github.com/harshsandhu44/drive/commit/2b059d65c4d5b41357fcb6d4536c7854690fbdfa))
+* **drive:** drive for any team, swapping seats with one of its drivers ([aaee7f2](https://github.com/harshsandhu44/drive/commit/aaee7f2d2ec8d3920df2b557c871aa4e8e403fc0))
+* **drive:** have computer cars defend their place ([5edd7c5](https://github.com/harshsandhu44/drive/commit/5edd7c55808470a73a450a2b655a69de573d834b))
+* **drive:** let computer cars Boost when a rival is within a second ([8fbcbd8](https://github.com/harshsandhu44/drive/commit/8fbcbd809282167a6b0642b89fd9781aff0b2861))
+* **drive:** match the 2026 battery rules and add Boost and recharge ([6cf390d](https://github.com/harshsandhu44/drive/commit/6cf390dbee2689c3b44fe8bee9b1315f3a9ddff8))
+* **drive:** penalise collisions and shortcuts, and break front wings ([aca4054](https://github.com/harshsandhu44/drive/commit/aca4054424b491f5b4cf5b7516e4a3957a9478e3))
+* **drive:** put the race controls on a steering wheel display ([0277e2e](https://github.com/harshsandhu44/drive/commit/0277e2ea297f38913613e6ea33594d83b3549eff))
+* **drive:** restyle the game as a dark pit wall ([e03f27a](https://github.com/harshsandhu44/drive/commit/e03f27a773a34f54aca3d5347ae042e392378ff2))
+* **drive:** run tyre strategy like a real team and never call a stop too late ([f77419d](https://github.com/harshsandhu44/drive/commit/f77419dc02ae73367e8818733bc19cb7831c97fb))
+* **drive:** send the Safety Car out of the pit lane and let the leader catch it ([bc990b1](https://github.com/harshsandhu44/drive/commit/bc990b1448aa25f958bbce6b87abd3e91787c462))
+* **drive:** show every driver's tyre history on the pause screen ([a5bace6](https://github.com/harshsandhu44/drive/commit/a5bace672a9e3f70131d3c5ea255c17eb83fcb7d))
+* **drive:** widen the grid menu to three columns so it fits without scrolling ([c72cb64](https://github.com/harshsandhu44/drive/commit/c72cb646a9f63dd5bf3449764c31661615f95b62))
+* **season:** choose which circuits a new season runs ([8e67060](https://github.com/harshsandhu44/drive/commit/8e67060e7d859e4770e119a274767a99f16233e5))
+* **season:** give Pro drivers a season's form so the title is open ([dde69b1](https://github.com/harshsandhu44/drive/commit/dde69b1ee39970049cc5ec6b079e92fd2887bd5e))
+
+
+### Bug Fixes
+
+* **drive:** don't aim for the working lane before the pit lane opens ([23ed595](https://github.com/harshsandhu44/drive/commit/23ed5956babcb12421d1e009526d5916756731e6))
+* **drive:** fit the wheel on phones and keep mono for figures ([a2a74f4](https://github.com/harshsandhu44/drive/commit/a2a74f4ca223a074f926c06b848ebf44fabe7218))
+* **drive:** give up a pass before a braking zone, unless the driver presses on ([587bed3](https://github.com/harshsandhu44/drive/commit/587bed310a33c7ce446ec15b294a21c02dafd464))
+* **drive:** keep to the plan the grid shows as picked ([6131e6d](https://github.com/harshsandhu44/drive/commit/6131e6dd4d972a83c3f922b0af0304c3d78a9c38))
+* **drive:** leave the front wing whole after a light tap ([2c56039](https://github.com/harshsandhu44/drive/commit/2c560393ddc82835b0152da4a0e0f17a67c8a2bf))
+* **drive:** let a car leaving the pits get up to speed before it merges ([f35e10b](https://github.com/harshsandhu44/drive/commit/f35e10b4c22d472b50b428fe1205df30b75d2d10))
+* **drive:** only penalise severe collisions ([14ce417](https://github.com/harshsandhu44/drive/commit/14ce417f887da90a78c32e80f3519783c55d1c6a))
+* **drive:** owe a place taken off track back within three corners ([12ce2b0](https://github.com/harshsandhu44/drive/commit/12ce2b010b3eb59025d74de8cbd1a6fefcdbf96a))
+* **drive:** take the quickest tyre strategy and keep the set you pick ([e33a7f6](https://github.com/harshsandhu44/drive/commit/e33a7f6022a042fbeb5ca4095f0525700b61eb65))
+* **season:** make the form spike a const ([253e4d3](https://github.com/harshsandhu44/drive/commit/253e4d395a70a6caf487d2b3dd38078ad56928cb))
+
 ## [1.13.0](https://github.com/harshsandhu44/harshsandhu44/compare/drive-v1.12.0...drive-v1.13.0) (2026-11-01)
 
 
