@@ -393,14 +393,23 @@ export function buildTrack(def: TrackDef) {
   // The pit lane, on PIT_SIDE of the main straight. It leaves the track before the line, runs 8 m
   // beyond the tarmac behind a pit wall, and rejoins after it. pitOffset and working are signed,
   // like lateral: multiply a distance out from the track by PIT_SIDE.
-  const { side: PIT_SIDE, in: PIT_IN, from: PIT_FROM, to: PIT_TO, out: PIT_OUT } = def.pit;
+  const { side: PIT_SIDE, in: PIT_IN, from: PIT_FROM, to: PIT_TO } = def.pit;
+  // A car leaves the working lane at pit speed, so it stays out in the exit lane, off the limiter,
+  // to get up to speed before it merges. ponytail: a flat 120 m rather than one worked out from
+  // the car; cut short where a corner's turn-in comes sooner, so it's not merging into a braking
+  // zone.
+  const corner = def.corners.reduce((a, c) => {
+    const d = (((c.turnIn - def.pit.out) % LENGTH) + LENGTH) % LENGTH;
+    return Math.min(a, d);
+  }, LENGTH);
+  const PIT_OUT = def.pit.out + Math.max(0, Math.min(120, corner - 60));
   const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
   const pitOffset = (i: number) => {
     const s = signed(CUM[i]! / LENGTH);
     const k =
       s < PIT_FROM
         ? ease((s - PIT_IN) / (PIT_FROM - PIT_IN))
-        : ease((PIT_OUT - s) / (PIT_OUT - PIT_TO));
+        : ease((PIT_OUT - s) / (def.pit.out - PIT_TO));
     return PIT_SIDE * k * (HALF[i]! + 8);
   };
   const working = (i: number) => {
@@ -665,6 +674,7 @@ export function buildTrack(def: TrackDef) {
     PIT_SIDE,
     PIT_IN,
     PIT_FROM,
+    PIT_TO,
     PIT_OUT,
     pitOffset,
     working,

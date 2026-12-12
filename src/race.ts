@@ -1182,7 +1182,7 @@ export function newRace(
 // lap follows the pit lane, turning into its box and back out.
 export function aiInput(r: Racer, race: Race): Input {
   const { car } = r;
-  const { BOXES, CORNERS, HALF, LENGTH, PIT_FROM, PIT_IN, PIT_SIDE, RACING } = race.track;
+  const { BOXES, CORNERS, HALF, LENGTH, PIT_FROM, PIT_IN, PIT_SIDE, PIT_TO, RACING } = race.track;
   const { ahead: fwd, atDist, lateral, limitAt, pitOffset, pointAt, signed } = race.track;
   if (race.t < r.launch) return { gas: false, brake: false, steer: 0 };
   const s = signed(r.p);
@@ -1315,7 +1315,8 @@ export function aiInput(r: Racer, race: Race): Input {
     // the way rather than go through them. Along the boxes, turn into the working lane for its
     // own box and back out after the stop.
     const brake = g * brakeAt(PIT_V);
-    want = Math.min(want, Math.sqrt(PIT_V ** 2 + 2 * brake * Math.max(0, PIT_IN + 40 - s)));
+    if (s < PIT_TO)
+      want = Math.min(want, Math.sqrt(PIT_V ** 2 + 2 * brake * Math.max(0, PIT_IN + 40 - s)));
     const block = ahead(mine, 0);
     if (block && block.car.v < car.v)
       want = Math.min(want, block.car.v + Math.sqrt(16 * Math.max(0, gap(block) - 7)));
@@ -1891,7 +1892,9 @@ function pitStop(race: Race, r: Racer, dt: number) {
     if (!r.pitting) r.served = false;
     return;
   }
-  if (car.v > PIT_V) car.v = Math.max(PIT_V, car.v - 40 * dt);
+  // The limit ends with the working lane; after it the car is out in the exit lane to get up to speed.
+  if (car.v > PIT_V && race.track.signed(r.p) < race.track.PIT_TO)
+    car.v = Math.max(PIT_V, car.v - 40 * dt);
   const box = BOXES[r.id >> 1]!;
   const d = toBox(box, car);
   if (r.served || r.through || d < -2 || d > 30) return;
@@ -2514,7 +2517,7 @@ function power(race: Race, r: Racer, from: number, to: number, moved: boolean, i
 
 // The battery for a frame (see CAP). Returns the top speed it adds, or takes away clipping.
 function battery(race: Race, r: Racer, input: Input, dt: number) {
-  const { LENGTH, PIT_IN, PIT_OUT, ZONES, inZone } = race.track;
+  const { LENGTH, PIT_IN, PIT_TO, ZONES, inZone, signed } = race.track;
   const v = r.car.v;
   const bonus = r.laps === r.bonusLap;
   const room = LAP_HARVEST + (bonus ? OT_HARVEST : 0) - r.harvested;
@@ -2539,7 +2542,9 @@ function battery(race: Race, r: Racer, input: Input, dt: number) {
     return (DEPLOY_TOP * kw) / KW350;
   }
   // The pit lane's 2 MJ is on top of the lap's allowance.
-  if (r.pit) r.charge = Math.min(CAP, r.charge + (2 * dt) / ((PIT_OUT - PIT_IN) / PIT_V + STOP));
+  // Charging ends with the limiter, at the end of the working lane.
+  if (r.pit && signed(r.p) < PIT_TO)
+    r.charge = Math.min(CAP, r.charge + (2 * dt) / ((PIT_TO - PIT_IN) / PIT_V + STOP));
   else if (v > 10 && (input.brake || !input.gas)) harvest((input.brake ? 1 : 0.5) * HARVEST * dt);
   return 0;
 }
