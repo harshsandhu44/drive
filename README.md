@@ -1,0 +1,46 @@
+# Drive
+
+Race an F1 car round the calendar, from Monza and Spa to Monaco and Las Vegas. A top-down browser game
+built with Next.js and three.js.
+
+- 21 circuits, with sprint and Grand Prix races and a season championship
+- Qualifying, tyre compounds and pit stops, rain with inters and wets, safety cars, damage and breakdowns
+- 2026 power units: battery deployment, Straight Mode and Overtake Mode
+- Four levels: Amateur (F3), Intermediate (F2), Pro (F1) and Legends (champions)
+- Keyboard or touch controls, with your records saved in the browser
+
+## Controls
+
+| Key       | Action                 |
+| --------- | ---------------------- |
+| ↑ / W     | Gas                    |
+| ↓ / S     | Brake, reverse         |
+| ← → / A D | Steer                  |
+| 1–3       | Pick the next tyres    |
+| [ ]       | Wing                   |
+| Space     | Overtake               |
+| E         | Team drives            |
+| B         | Box (team driving)     |
+| F         | Skip (team driving)    |
+| P / R / T | Pause, restart, timing |
+
+## Development
+
+Needs Node 22 and pnpm (the version is pinned in `package.json`).
+
+```sh
+pnpm install
+pnpm dev          # http://localhost:3000
+pnpm lint
+pnpm check-types
+pnpm build
+```
+
+The `src/*.check.ts` files are standalone self-checks for the race, season, track and weather logic.
+Run one with `node src/track.check.ts`.
+
+## Releases
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org). release-please opens a
+release PR that bumps `package.json` and the [changelog](CHANGELOG.md), and merging it tags `vX.Y.Z`.
+Vercel only deploys `main` when the `version` in `package.json` changes, so the release PR is the deploy.
