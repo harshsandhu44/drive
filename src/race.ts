@@ -63,6 +63,8 @@ export const lapsOf = ({ share }: (typeof DISTANCES)[number], track: Track) =>
 // the level's fast share of the limit and the worst at its slow one, and awareness sets how
 // often each overcooks a corner around the level's rate. F1's are EA's F1 25 ratings (2026
 // Season Pack); EA rates no F2 or F3 drivers, so theirs are 100 less their championship place.
+// Aggression, 0-99, is how likely a driver is to press on with a pass into a braking zone rather
+// than give it up; 50 unless set. ponytail: set by eye, from reputation, for a few; the rest are 50.
 // Legends is the world champions: every multiple champion, plus Mansell, Hunt, Rosberg and
 // Räikkönen, at the team each is best known for. Their pace is their best season in
 // f1-analysis.com's model as a share of the best anyone had managed by then, as its scores grow
@@ -172,7 +174,14 @@ export const carGrip = (race: Race, r: Racer) => {
 export const gripAhead = (race: Race, r: Racer, i: number) =>
   flatGrip(r, dryGrip(race, r) * wetGrip(TYRES[r.tyre].kind, waterAhead(race, i)));
 // Awareness defaults to pace, for the levels that rate only by championship place.
-type Seat = [code: string, name: string, pace: number, aware?: number, titles?: number];
+type Seat = [
+  code: string,
+  name: string,
+  pace: number,
+  aware?: number,
+  titles?: number,
+  aggression?: number,
+];
 // A car's paint (scene.ts draws the layouts): a base colour, a second and a stripe, and for BMW's
 // M stripes a third. F1's are each team's by eye; the rest are made from the team's colour.
 export type Livery = [
@@ -220,12 +229,13 @@ const level = (
     ),
     drivers: all
       .flatMap(([, , a, b]) => [a, b])
-      .map(([code, name, pace, aware = pace, titles = 0]) => ({
+      .map(([code, name, pace, aware = pace, titles = 0, aggression = 50]) => ({
         code,
         name,
         pace,
         aware,
         titles,
+        aggression,
       })),
   };
 };
@@ -310,21 +320,21 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
       [
         "Ferrari",
         "#a6051a",
-        ["HAM", "Lewis Hamilton", 95, 91, 7],
-        ["LEC", "Charles Leclerc", 93, 91],
+        ["HAM", "Lewis Hamilton", 95, 91, 7, 65],
+        ["LEC", "Charles Leclerc", 93, 91, 0, 60],
         ["pods", "#c8102e", "#1a1a1a", "#f2f2ef"],
       ],
       [
         "McLaren",
         "#ff8000",
         ["NOR", "Lando Norris", 94, 85, 1],
-        ["PIA", "Oscar Piastri", 91, 84],
+        ["PIA", "Oscar Piastri", 91, 84, 0, 40],
         ["split", "#ff8000", "#23272b", "#f2f2ef"],
       ],
       [
         "Red Bull",
         "#1e41ff",
-        ["VER", "Max Verstappen", 97, 82, 4],
+        ["VER", "Max Verstappen", 97, 82, 4, 85],
         ["HAD", "Isack Hadjar", 87, 82],
         ["nose", "#1e2a5e", "#d71e28", "#ffcc00"],
       ],
@@ -345,14 +355,14 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
       [
         "Haas",
         "#b6babd",
-        ["BEA", "Oliver Bearman", 84, 70],
+        ["BEA", "Oliver Bearman", 84, 70, 0, 65],
         ["OCO", "Esteban Ocon", 84, 84],
         ["pods", "#e8e9ea", "#1a1a1a", "#d4002a"],
       ],
       [
         "Audi",
         "#4a4f55",
-        ["HUL", "Nico Hülkenberg", 85, 85],
+        ["HUL", "Nico Hülkenberg", 85, 85, 0, 35],
         ["BOR", "Gabriel Bortoleto", 82, 77],
         ["fade", "#a7abb0", "#141414", "#f50537"],
       ],
@@ -360,13 +370,13 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
         "Williams",
         "#64c4ff",
         ["SAI", "Carlos Sainz", 85, 80],
-        ["ALB", "Alexander Albon", 83, 76],
+        ["ALB", "Alexander Albon", 83, 76, 0, 40],
         ["nose", "#041e42", "#64c4ff", "#f2f2ef"],
       ],
       [
         "Aston Martin",
         "#229971",
-        ["ALO", "Fernando Alonso", 90, 85, 2],
+        ["ALO", "Fernando Alonso", 90, 85, 2, 80],
         ["STR", "Lance Stroll", 76, 73],
         ["pods", "#0b6b56", "#04352b", "#cedc00"],
       ],
@@ -379,17 +389,47 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
     [0.98, 0.95],
     0,
     LEGEND_EDGE,
-    ["HUN", "James Hunt", 88],
+    ["HUN", "James Hunt", 88, 88, 0, 85],
     [
-      ["Ferrari", "#a6051a", ["SCH", "Michael Schumacher", 100], ["LAU", "Niki Lauda", 88]],
-      ["Mercedes", "#27f4d2", ["HAM", "Lewis Hamilton", 88], ["FAN", "Juan Manuel Fangio", 100]],
-      ["McLaren", "#ff8000", ["SEN", "Ayrton Senna", 100], ["PRO", "Alain Prost", 100]],
-      ["Red Bull", "#1e41ff", ["VER", "Max Verstappen", 100], ["VET", "Sebastian Vettel", 80]],
-      ["Williams", "#64c4ff", ["PIQ", "Nelson Piquet", 82], ["MAN", "Nigel Mansell", 79]],
+      [
+        "Ferrari",
+        "#a6051a",
+        ["SCH", "Michael Schumacher", 100, 100, 0, 85],
+        ["LAU", "Niki Lauda", 88, 88, 0, 35],
+      ],
+      [
+        "Mercedes",
+        "#27f4d2",
+        ["HAM", "Lewis Hamilton", 88, 88, 0, 65],
+        ["FAN", "Juan Manuel Fangio", 100, 100, 0, 40],
+      ],
+      [
+        "McLaren",
+        "#ff8000",
+        ["SEN", "Ayrton Senna", 100, 100, 0, 95],
+        ["PRO", "Alain Prost", 100, 100, 0, 25],
+      ],
+      [
+        "Red Bull",
+        "#1e41ff",
+        ["VER", "Max Verstappen", 100, 100, 0, 85],
+        ["VET", "Sebastian Vettel", 80],
+      ],
+      [
+        "Williams",
+        "#64c4ff",
+        ["PIQ", "Nelson Piquet", 82],
+        ["MAN", "Nigel Mansell", 79, 79, 0, 90],
+      ],
       ["Team Lotus", "#0d5c3a", ["CLA", "Jim Clark", 96], ["FIT", "Emerson Fittipaldi", 74]],
       ["Brabham", "#f2f2ef", ["BRA", "Jack Brabham", 62], ["HIL", "Graham Hill", 58]],
       ["Tyrrell", "#1d3b8a", ["STE", "Jackie Stewart", 77], ["ASC", "Alberto Ascari", 100]],
-      ["Renault", "#f2c230", ["ALO", "Fernando Alonso", 100], ["HAK", "Mika Häkkinen", 69]],
+      [
+        "Renault",
+        "#f2c230",
+        ["ALO", "Fernando Alonso", 100, 100, 0, 80],
+        ["HAK", "Mika Häkkinen", 69],
+      ],
       ["Lotus", "#c9b037", ["ROS", "Nico Rosberg", 79], ["RAI", "Kimi Räikkönen", 71]],
     ],
   ),
@@ -832,6 +872,8 @@ export type Racer = {
   slip: number;
   mistake: number;
   rolled: number;
+  // A pass in progress into the braking zone it's rolled for, pressed on with (see aiInput).
+  commit: boolean;
   // In another car's wake: the top speed its tow adds and the share of grip its dirty air takes.
   tow: number;
   dirty: number;
@@ -1050,6 +1092,7 @@ export function newRace(
       form: id ? 1 + FORM * (2 * rand() - 1) : 1,
       mistake: -1,
       rolled: -1,
+      commit: false,
       tow: 0,
       dirty: 0,
       slide: 0,
@@ -1166,7 +1209,8 @@ export function aiInput(r: Racer, race: Race): Input {
   // Mistakes: rolled once per braking zone, likelier on worn tyres. A mistake drives into the
   // corner on grip the car doesn't have and no margin, so it runs wide or cuts.
   const k = CORNERS.findIndex((c) => fwd(c.turnIn - 250, m) < 50);
-  if (k >= 0 && r.rolled !== k) {
+  const fresh = k >= 0 && r.rolled !== k;
+  if (fresh) {
     r.rolled = k;
     // Nobody overcooks one under a Safety Car or VSC.
     // Nor does the team, driving yours.
@@ -1232,6 +1276,35 @@ export function aiInput(r: Racer, race: Race): Input {
       .sort((a, b) => gap(a) - gap(b))[0];
   const now = lateral(car.x, car.y, r.p);
   const mine = off(r);
+  // A braking zone's coming, from where it's rolled for to just past turn-in: no one pulls out for
+  // a pass, and one in progress is given up for the line, unless the driver presses on. That's
+  // rolled once a zone by aggression, and only for a car that's level with the one it's passing
+  // (up to a car's length ahead of it), never one still behind. ponytail: the lane it's in stays
+  // whichever side that is, and the roll's a hash of driver, corner and lap, not race.rand, so
+  // it leaves a seeded race's dice alone.
+  const inZone = CORNERS.some((c) => {
+    const d = fwd(m, c.turnIn);
+    return d < 250 || d > LENGTH - 30;
+  });
+  if (!inZone) r.commit = false;
+  else if (fresh) {
+    const level = (o: Racer) =>
+      o !== r &&
+      !o.out &&
+      gap(o) < 2 * CAR_HALF_LENGTH &&
+      gap(o) > -4 * CAR_HALF_LENGTH &&
+      Math.abs(off(o) - mine) < 2 * SPACE;
+    const roll =
+      ((Math.imul(r.id + 1, 2654435761) ^ Math.imul(k + 1, 40503) ^ Math.imul(r.laps + 1, 9973)) >>>
+        0) %
+      100;
+    r.commit =
+      !!r.lane &&
+      !r.unlap &&
+      !race.sc &&
+      race.racers.some(level) &&
+      roll < driver(race, r.id).aggression;
+  }
   // Lanes are offsets from the line, kept on the tarmac.
   const room = HALF[i]! - 1.5;
   const base = line * RACING[i]!;
@@ -1272,7 +1345,9 @@ export function aiInput(r: Racer, race: Race): Input {
     // a mistake only pulls out with no corner coming, and is back on the line for the next. Under
     // the Safety Car nobody pulls out but the lapped cars waved through, past anything but each
     // other, and kept off the Safety Car's line while near it.
-    const clear = r.unlap || (!r.held && (slip > 0 || limitAt(at, paced, line) > car.v + PASS));
+    const clear =
+      r.unlap ||
+      (!r.held && (!inZone || r.commit) && (slip > 0 || limitAt(at, paced, line) > car.v + PASS));
     if (!clear) r.lane = 0;
     const sc = race.sc && r.unlap ? fwd(m, race.sc.p * LENGTH) : Infinity;
     const bySc = sc < 150 || (sc < LENGTH && sc > LENGTH - 30);
@@ -1287,7 +1362,8 @@ export function aiInput(r: Racer, race: Race): Input {
           ? [SPACE, -SPACE, 0].find((l) => !ahead(lat(l) - base, -8))
           : undefined;
       if (free !== undefined && race.t > r.laneT) [r.lane, r.laneT] = [free, race.t + 2000];
-    } else if (r.lane && race.t > r.laneT && !bySc && !ahead(lat(0) - base, -10)) r.lane = 0;
+    } else if (r.lane && race.t > r.laneT && !bySc && !r.commit && !ahead(lat(0) - base, -10))
+      r.lane = 0;
     // Shown the blue flag, over to the side away from the faster car.
     to = lat(r.blue ? r.blue * SPACE : r.lane);
     // Behind a car where it is now, at a safe distance: looking far enough ahead to stop for a
