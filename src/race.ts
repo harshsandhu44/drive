@@ -924,6 +924,13 @@ const VSC_V = 40;
 const VSC_LAPS = 0.6;
 const SC_PACE = 0.7;
 const SC_TOP = 50;
+// Its speed down the pit lane and while it waits for the leader, how close behind counts as
+// picked up, the delta the field catches it at, and the laps it'll wait.
+const SC_JOIN = 22;
+const SC_WAIT = 18;
+const SC_PICK = 60;
+const CATCH_V = 65;
+const SC_LOST = 2;
 const SC_STOP = 0.45;
 const VSC_STOP = 0.6;
 // The slowest a blue flag holds a car to, and how long its closing speed is averaged over (see
@@ -1065,6 +1072,8 @@ export type Racer = {
   // car a lap up behind is closing (m/s, averaged).
   held: boolean;
   unlap: boolean;
+  // Waved past by a Safety Car that picked it up before the leader, round to the queue's back.
+  waved: boolean;
   cap: number;
   blue: number;
   close: number;
@@ -1119,7 +1128,17 @@ export type Race = {
     wave: boolean;
     owed?: string;
   } | null;
-  sc: { car: Car; p: number; run: number } | null;
+  // It leaves down the pit lane ("out"), is on track (null) until it comes back in ("in"), and
+  // has caught the leader once they're queued behind it; `run` counts from then, `out` from
+  // when it left.
+  sc: {
+    car: Car;
+    p: number;
+    run: number;
+    driven: number;
+    lane: "out" | "in" | null;
+    caught: boolean;
+  } | null;
   // What your engineer last said, so it's said once (see engineer).
   eng: Engineer;
   // Full qualifying (see newSession), or null, and the grip the track's rubbered in by.
@@ -1282,6 +1301,7 @@ export function newRace(
       flat: 0,
       held: false,
       unlap: false,
+      waved: false,
       cap: Infinity,
       blue: 0,
       close: 0,
@@ -1518,7 +1538,7 @@ export function aiInput(r: Racer, race: Race): Input {
       r.unlap ||
       (!r.held && (!inZone || r.commit) && (slip > 0 || limitAt(at, paced, line) > car.v + PASS));
     if (!clear) r.lane = 0;
-    const sc = race.sc && r.unlap ? fwd(m, race.sc.p * LENGTH) : Infinity;
+    const sc = race.sc && !race.sc.lane && r.unlap ? fwd(m, race.sc.p * LENGTH) : Infinity;
     const bySc = sc < 150 || (sc < LENGTH && sc > LENGTH - 30);
     if (bySc && !r.lane) r.lane = SPACE;
     // Sat in the tow until close enough to pull out and go by: from further back it'd only lose
@@ -2157,6 +2177,10 @@ const LINES = {
     (k: string) => `Box under the ${k}. Box, box.`,
   ],
   // Lapped under the Safety Car: the team takes you through, then hands you back.
+  wavedBy: [
+    "Safety Car's waving us by. Go round and join the back.",
+    "Go past it, then catch the queue.",
+  ],
   unlap: [
     "You're lapped, we'll take you through to the back of the queue.",
     "Lapped cars may overtake. We'll take you round to the back of the queue.",
@@ -2789,15 +2813,17 @@ function deploy(race: Race, kind: "sc" | "vsc") {
       race.neutral = { kind, end: race.t + VSC_LAPS * lap, ending: false, wave: false };
       say(race, "sc", -1, "Virtual Safety Car deployed");
     }
-  } else if (n?.kind === "sc" && race.sc) [race.sc.run, n.ending] = [0, false];
+  } else if (n?.kind === "sc" && race.sc && race.sc.lane !== "in")
+    [race.sc.run, n.ending] = [0, false];
   else {
     race.neutral = { kind, end: Infinity, ending: false, wave: false };
-    // Out ahead of the leader, on the centreline.
-    const { LENGTH, dirAt, pointAt, nearest } = race.track;
-    const lead = rs.reduce((a, b) => (b.dist > a.dist ? b : a));
-    const [x, y] = pointAt(lead.p * LENGTH + 100, 0);
+    // From the end of the working lane, down the exit lane and out.
+    const { LENGTH, PIT_TO, atDist, dirAt, pitOffset, pointAt, nearest } = race.track;
+    const m = (PIT_TO + LENGTH) % LENGTH;
+    const [x, y] = pointAt(m, pitOffset(atDist(m)));
     const p = nearest(x, y).p;
-    race.sc = { car: { x, y, h: dirAt(p), v: Math.min(lead.car.v, SC_TOP) }, p, run: 0 };
+    const car = { x, y, h: dirAt(p), v: SC_JOIN };
+    race.sc = { car, p, run: 0, driven: 0, lane: "out", caught: false };
     for (const r of rs) [r.held, r.lane] = [true, 0];
     say(race, "sc", -1, "Safety Car deployed");
   }
@@ -3082,7 +3108,7 @@ function cover(race: Race, r: Racer) {
 // Racing again: the wrecks are cleared away.
 function green(race: Race) {
   race.neutral = null;
-  for (const r of race.racers) [r.wreck, r.unlap] = [false, false];
+  for (const r of race.racers) [r.wreck, r.unlap, r.waved] = [false, false, false];
   say(race, "sc", -1, "Green flag");
 }
 // Under a Safety Car or VSC the team drives your car, until it's ending (the Safety Car's in this
@@ -3157,13 +3183,32 @@ function neutralise(race: Race, dt: number) {
   }
   const sc = race.sc;
   if (sc && n) {
+    const { PIT_FROM, PIT_OUT, PIT_TO, atDist, pitOffset } = race.track;
     const m = sc.p * LENGTH;
-    const want = pace(m);
-    const steer = aim(sc.car, pointAt(m + 10 + sc.car.v * 0.25, 0));
+    // Down the lane at its own speed; out on track it dawdles until the leader's caught it.
+    const want = sc.lane ? SC_JOIN : sc.caught || n.ending ? pace(m) : SC_WAIT;
+    const look = m + 10 + sc.car.v * 0.25;
+    const steer = aim(sc.car, pointAt(look, sc.lane ? pitOffset(atDist(look)) : 0));
     step(sc.car, { gas: sc.car.v < want, brake: sc.car.v > want + 1, steer }, dt, false, 1, TOP);
     const p = nearest(sc.car.x, sc.car.y).p;
-    sc.run += fwd(m, p * LENGTH);
+    sc.driven += fwd(m, p * LENGTH);
+    if (sc.caught) sc.run += fwd(m, p * LENGTH);
     sc.p = p;
+    if (sc.lane === "out" && race.track.signed(p) > PIT_OUT) sc.lane = null;
+    // Whoever it picks up that isn't the leader is waved past. ponytail: should the leader never
+    // get there (stuck in the pits), the queue counts as formed after SC_LOST laps.
+    if (!sc.caught && !sc.lane) {
+      const queue = rs.filter((r) => r.held && !r.pit);
+      const gapTo = (r: Racer) => fwd(r.p * LENGTH, p * LENGTH);
+      const near = queue.filter((r) => gapTo(r) < SC_PICK).sort((a, b) => gapTo(a) - gapTo(b))[0];
+      const first = queue.slice().sort((a, b) => b.dist - a.dist)[0];
+      if ((near && near === first) || sc.driven > SC_LOST * LENGTH) sc.caught = true;
+      else if (near) {
+        if (!rs.some((o) => o.waved)) say(race, "sc", -1, "Safety Car waving cars past");
+        [near.unlap, near.waved, near.held] = [true, true, false];
+        if (near.id === 0) radio(race, pick(LINES.wavedBy), false, true);
+      }
+    }
     // Lapped cars may overtake, F1's way: half a lap in, every lapped car goes by the queue and
     // the Safety Car and round to the back of the queue, and it's in once the last is back.
     const lead = rs.reduce((a, b) => (b.dist > a.dist ? b : a));
@@ -3181,8 +3226,9 @@ function neutralise(race: Race, dt: number) {
     for (const r of rs) {
       if (!r.unlap) continue;
       const tail = rs.some((o) => o.held && !o.pit && fwd(m0(r), o.p * LENGTH) < REJOIN);
-      if ((down(r) <= 0 && tail) || sc.run > UNLAP_MAX * LENGTH) {
-        [r.unlap, r.held] = [false, true];
+      const back = r.waved ? sc.caught && tail : down(r) <= 0 && tail;
+      if (back || sc.run > UNLAP_MAX * LENGTH) {
+        [r.unlap, r.waved, r.held] = [false, false, true];
         if (r.id === 0) radio(race, pick(LINES.rejoin));
       }
     }
@@ -3190,22 +3236,28 @@ function neutralise(race: Race, dt: number) {
       handover(race, "Safety Car's in this lap");
       say(race, "sc", -1, "Safety Car in this lap");
     }
-    // ponytail: it's gone at the pit entry rather than drive down the lane.
+    // Back in down the lane, gone once it's at the boxes.
     const s = race.track.signed(p);
-    if (n.ending && s > PIT_IN - 30 && s < PIT_IN) race.sc = null;
+    if (n.ending && !sc.lane && s > PIT_IN - 30 && s < PIT_IN) sc.lane = "in";
+    if (sc.lane === "in" && s > PIT_FROM && s < PIT_TO) race.sc = null;
   }
   // In the queue nobody passes: each car keeps its distance to the one ahead on track (the Safety
   // Car, for the leader). With the Safety Car in, whoever has nothing close ahead (the leader)
   // runs at its pace to the line.
+  const lead = race.sc && !race.sc.lane ? race.sc : null;
+  // Still on its way to them: catching up is held to a delta, as F1 holds them.
+  const forming = !!race.sc && (race.sc.lane === "out" || (!race.sc.lane && !race.sc.caught));
   for (const r of rs) {
     if (!r.held || r.pit) continue;
     const m = r.p * LENGTH;
-    let [gap, v] = race.sc ? [fwd(m, race.sc.p * LENGTH), race.sc.car.v] : [Infinity, 0];
+    let [gap, v] = lead ? [fwd(m, lead.p * LENGTH), lead.car.v] : [Infinity, 0];
     for (const o of rs) {
       const d = fwd(m, o.p * LENGTH);
       if (o !== r && !o.pit && !o.unlap && d < gap) [gap, v] = [d, o.car.v];
     }
-    r.cap = race.sc || gap < 300 ? behind(v, gap, carGrip(race, r)) : pace(m);
+    const queued =
+      lead || gap < 300 ? behind(v, gap, carGrip(race, r)) : forming ? CATCH_V : pace(m);
+    r.cap = forming ? Math.min(CATCH_V, queued) : queued;
   }
   for (const r of rs)
     if (r.unlap) r.cap = UNLAP_PACE * limitAt(atDist(m0(r) + 5), carGrip(race, r));
@@ -3458,7 +3510,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
       r.id === 0 && race.hand <= 0 && r.finish === null && !failed ? you : aiInput(r, race);
     const moved = Math.abs(dp) < 0.02 && dp > 0;
     // Over the line once the Safety Car's in: racing again, the first across bringing the green.
-    if (r.held && !race.sc && moved && p * LENGTH < from) {
+    if (r.held && (!race.sc || race.sc.lane === "in") && moved && p * LENGTH < from) {
       r.held = false;
       if (race.neutral?.kind === "sc") green(race);
     }

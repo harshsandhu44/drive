@@ -522,7 +522,10 @@ for (const laps of [8, 13, 18, 27])
         assert.ok(me.laps <= laps - 2, `${laps} laps: called in after lap ${me.laps}`);
       called = me.boxCall;
     }
-    assert.ok(me.finish !== null && (me.sets.at(-1) ?? 0) <= laps - 2, `${laps} laps: no late stop`);
+    assert.ok(
+      me.finish !== null && (me.sets.at(-1) ?? 0) <= laps - 2,
+      `${laps} laps: no late stop`,
+    );
   }
 // The pit wall: up to three plans of different shapes, the one you choose kept to; stay out
 // takes this lap's stop off, box asks for one, and neither calls you in too late.
@@ -919,10 +922,7 @@ assert.ok(
   assert.ok(r.clipping && r.charge > 0, "flat out on a flat battery, it super clips");
   [most, r.bonusLap] = [0, r.laps];
   lap(r.laps);
-  assert.ok(
-    most <= 9 + 1e-9,
-    `Overtake's lap harvests up to 9 MJ (${most.toFixed(2)})`,
-  );
+  assert.ok(most <= 9 + 1e-9, `Overtake's lap harvests up to 9 MJ (${most.toFixed(2)})`);
   assert.equal(CAP, 4, "the 2026 battery");
   assert.deepEqual(
     [280, 320, 345, 350].map((kmh) => deployKw(kmh / 3.6, false)),
@@ -1139,8 +1139,10 @@ for (const def of TRACKS) {
   const stop = (stopping([2]) - stopping([])) / fresh;
   const all = strategies(10, t);
   // Two stops are only weighed where tyres wear fast, so there may be none to race.
-  const rivals = [...all.slice(0, 2), ...[1, 2].map((n) => all.find((o) => o.at.length === n))]
-    .filter((o) => o !== undefined);
+  const rivals = [
+    ...all.slice(0, 2),
+    ...[1, 2].map((n) => all.find((o) => o.at.length === n)),
+  ].filter((o) => o !== undefined);
   const times = [...new Set(rivals)].map(({ at, tyres }) =>
     raced(alone(t, 10, at, tyres).race, at, tyres, 2400),
   );
@@ -1341,7 +1343,7 @@ const onTarmac = (r: Race["racers"][number]) =>
   const before = rank(rest);
   let spread = Infinity;
   run(race, 400, () => {
-    if (race.sc && race.sc.run > LENGTH / 2) {
+    if (race.sc?.caught && race.sc.run > LENGTH / 2) {
       const ds = rest.filter((r) => !r.pit).map((r) => r.dist);
       spread = Math.min(spread, (Math.max(...ds) - Math.min(...ds)) / (ds.length - 1));
     }
@@ -1602,7 +1604,9 @@ for (const id of [11, 0]) {
   const lead = rest.reduce((a, b) => (b.dist > a.dist ? b : a));
   const texts = race.msgs.map((m) => m.text);
   console.log(`Unlapping: Safety Car out ${((race.t - from) / 1000).toFixed(0)} s`);
-  assert.ok(texts.includes("Lapped cars may overtake") && waved, "lapped cars are waved through");
+  // Picked up by the Safety Car ahead of the leader, or waved through once the queue's formed.
+  const said = ["Lapped cars may overtake", "Safety Car waving cars past"];
+  assert.ok(said.some((m) => texts.includes(m)) && waved, "lapped cars are waved through");
   assert.ok(!early, "the Safety Car's in only once they're back");
   assert.ok(race.neutral === null && !me.unlap, "and racing starts again");
   assert.ok(
@@ -1700,6 +1704,14 @@ for (const boxing of [false, true]) {
   Object.assign(x.car, { x: px, y: py, h: dirAt(nearest(px, py).p) + Math.PI / 2, v: 60 });
   x.launch = Infinity;
   drive(1, () => x.out !== null);
+  assert.equal(race.sc?.lane, "out", "the Safety Car comes out of the pit lane");
+  assert.ok(monza.inPit(race.sc!.car.x, race.sc!.car.y, race.sc!.p), "from in the lane");
+  // The queue forms first: the cars it picked up ahead of the leader have to get back round.
+  drive(600, () => {
+    if (race.sc) race.sc.run = 0;
+    return !!race.sc?.caught && !race.racers.some((r) => r.unlap);
+  });
+  assert.ok(race.sc?.caught, "and the leader catches it");
   toggleBox(race);
   // A long clean-up: the Safety Car stays out until you're in the lane.
   drive(600, () => (race.sc && (race.sc.run = 0), me.pit));
