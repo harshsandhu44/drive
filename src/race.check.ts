@@ -1373,6 +1373,32 @@ const onTarmac = (r: Race["racers"][number]) =>
   assert.ok(pitted.length > 0, "a cheap stop under the Safety Car is taken");
   assert.ok(race.neutral === null && !x.wreck, "the restart clears the wreck");
 }
+// A crash off the start: the field's past the pit exit before the Safety Car's out, so most are
+// waved past it. Waved or not, nobody passes another car on the way round to it.
+{
+  const race = incident([...Array(CARS).keys()].slice(1));
+  run(race, 0.5);
+  const x = race.racers.at(-1)!;
+  const [px, py] = pointAt(x.p * LENGTH, HALF[0]! - 1);
+  Object.assign(x.car, { x: px, y: py, h: dirAt(x.p) + Math.PI / 2, v: 60 });
+  x.launch = Infinity;
+  run(race, 1, () => x.out !== null);
+  assert.equal(race.neutral?.kind, "sc", "a crash off the start brings the Safety Car");
+  const rest = race.racers.filter((r) => r !== x);
+  let was = rest.map((r) => r.dist);
+  let passes = 0;
+  let waved = false;
+  run(race, 200, () => {
+    for (const [i, a] of rest.entries())
+      for (const [j, b] of rest.entries())
+        if (!a.pit && !b.pit && was[i]! > was[j]! && a.dist < b.dist) passes++;
+    was = rest.map((r) => r.dist);
+    waved ||= rest.some((r) => r.waved);
+    return !race.sc || race.sc.caught;
+  });
+  assert.ok(waved, "cars are waved past");
+  assert.equal(passes, 0, "nobody passes on the way to the Safety Car");
+}
 // A smaller hit leaves lasting damage, and a puncture costs grip, not top speed, and is fixed at
 // the box.
 {

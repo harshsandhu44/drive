@@ -1539,9 +1539,13 @@ export function aiInput(r: Racer, race: Race): Input {
     // a mistake only pulls out with no corner coming, and is back on the line for the next. Under
     // the Safety Car nobody pulls out but the lapped cars waved through, past anything but each
     // other, and kept off the Safety Car's line while near it.
+    // A car waved past goes by the Safety Car only, not the cars it comes across.
     const clear =
-      r.unlap ||
-      (!r.held && (!inZone || r.commit) && (slip > 0 || limitAt(at, paced, line) > car.v + PASS));
+      !r.waved &&
+      (r.unlap ||
+        (!r.held &&
+          (!inZone || r.commit) &&
+          (slip > 0 || limitAt(at, paced, line) > car.v + PASS)));
     if (!clear) r.lane = 0;
     const sc = race.sc && !race.sc.lane && r.unlap ? fwd(m, race.sc.p * LENGTH) : Infinity;
     const bySc = sc < 150 || (sc < LENGTH && sc > LENGTH - 30);
@@ -3295,7 +3299,11 @@ function neutralise(race: Race, dt: number) {
     r.cap = forming ? Math.min(CATCH_V, queued) : queued;
   }
   for (const r of rs)
-    if (r.unlap) r.cap = UNLAP_PACE * limitAt(atDist(m0(r) + 5), carGrip(race, r));
+    if (r.unlap)
+      r.cap = Math.min(
+        r.waved ? CATCH_V : Infinity,
+        UNLAP_PACE * limitAt(atDist(m0(r) + 5), carGrip(race, r)),
+      );
   if (race.neutral || rs.some((r) => r.held)) return;
   // Blue flags: a car a lap or more up, up to 60 m behind on track and closing (over CLOSE_T s,
   // so not just braking later), is let by, lifting to BLUE_V at the least: held to the car
