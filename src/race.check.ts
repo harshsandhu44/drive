@@ -1484,11 +1484,12 @@ const onTarmac = (r: Race["racers"][number]) =>
   run(race, 600, () => a.stints.length > 1 && a.stop <= 0);
   assert.equal(a.frontWing, 1, "the stop fits a new front wing");
 }
-// A shortcut: off the track and back on well further along, having covered little of it, is 5 s;
+// A shortcut: off the track and back on well further along, sooner than a clean car could, is 5 s;
 // taking a place from a car that was ahead owes it back, and not giving it is 10 s instead. A trip
-// off that saves nothing, or one a hit caused, costs only the track limits.
+// off that saves nothing, one lifted off until the time's given back, or one a hit caused, costs
+// only the track limits.
 {
-  const cut = (mid: number, back: number, ahead = false) => {
+  const cut = (mid: number, back: number, ahead = false, lifted = 0) => {
     const race = incident([10, 11]);
     const [a, b] = race.racers as [Race["racers"][number], Race["racers"][number]];
     for (const r of race.racers) r.launch = Infinity;
@@ -1508,6 +1509,14 @@ const onTarmac = (r: Race["racers"][number]) =>
     run(race, 0.1);
     put(a, back, 0, 50);
     run(race, 0.1);
+    // Parked for `lifted` s, then on to where it's judged at a clean car's pace.
+    put(a, back, 0, 0);
+    run(race, lifted);
+    assert.ok(a.penalty === 0 && !a.owe, "not judged at the rejoin");
+    for (let m = back + 30; m <= back + 210; m += 30) {
+      put(a, m, 0, 0);
+      run(race, 30 / monza.limitAt(atDist(m), 1, 1));
+    }
     [a.launch, b.launch] = [0, 0];
     return { race, a, b };
   };
@@ -1516,6 +1525,8 @@ const onTarmac = (r: Race["racers"][number]) =>
   assert.equal(plain.a.owe, null, "with nothing taken to give back");
   const nothing = cut(1230, 1232);
   assert.equal(nothing.a.penalty, 0, "a trip off that saves nothing isn't a shortcut");
+  const lifted = cut(1230, 1270, false, 6);
+  assert.equal(lifted.a.penalty, 0, "a shortcut given back by lifting is free");
   const pass = cut(1250, 1290, true);
   assert.equal(pass.a.penalty, 0, "a place taken is owed, not yet punished");
   assert.equal(pass.a.owe?.id, pass.b.id, "owed to the car it passed");

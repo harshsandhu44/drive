@@ -871,8 +871,10 @@ const FW_HIT = 7;
 const FW_OFF = 18;
 const FW_FIX = 3;
 // Cutting a track: a trip off that saves this many seconds is a shortcut, and a position taken on
-// it is owed back within this many corners.
+// it is owed back within this many corners. It's judged LIFT m after rejoining, so lifting until
+// the time's given back costs nothing.
 const CUT = 0.3;
+const LIFT = 200;
 const GIVE_CORNERS = 3;
 // A time penalty for causing a severe collision (a hit costing the car over DENT m/s): 5 s, or
 // 10 s if the other car punctured or was put out. Minor contact is a racing incident.
@@ -959,9 +961,9 @@ export type Racer = {
   // 0 gone (a hit from behind breaks it, a stop fits a new one).
   foulT: number;
   frontWing: number;
-  // A trip off the track (see cutting): where it began, the ground covered, when, and who was ahead;
+  // A trip off the track (see cutting): where it began, when, who was ahead, and where it's judged;
   // and a place taken off it that's owed back: whose, until what distance, and from when.
-  cut: { from: number; driven: number; t: number; ahead: number[] } | null;
+  cut: { from: number; t: number; ahead: number[]; until: number } | null;
   owe: { id: number; until: number; t: number } | null;
   // 2026 power: whether the wings are flat (Straight Mode); the battery (MJ), what it's harvested
   // this lap, and whether it's super clipping; Overtake Mode for the zone it was last eligible in
@@ -2248,6 +2250,10 @@ const LINES = {
     "That's a time penalty for the contact. Keep it clean.",
     "Stewards have given you time for that. Let's put it behind us.",
   ],
+  lift: [
+    "You gained time off track. Lift and give it back.",
+    "That was quicker than the track. Ease off, give the time back.",
+  ],
   giveBack: [
     (c: string) => `You gained that off track. Give the position back to ${c}, now.`,
     (c: string) => `Let ${c} past. Give it back within three corners or it's ten seconds.`,
@@ -3030,36 +3036,49 @@ const penalise = (race: Race, r: Racer, add: number, why: string) => {
 // How far ahead of `m` (metres) the `n`th corner from there is.
 const cornersEnd = ({ CORNERS, LENGTH }: Track, m: number, n: number) =>
   CORNERS.map((c) => (c.at - m + LENGTH) % LENGTH).sort((a, b) => a - b)[n - 1]!;
+// The seconds a clean car takes from `from` to `to` m of race distance, on the racing line.
+// ponytail: capped at TOP, so the 2026 power's extra speed counts as a little time gained.
+function cleanTime({ atDist, limitAt }: Track, from: number, to: number, g: number) {
+  let secs = 0;
+  for (let m = from; m < to; m += 5) secs += Math.min(5, to - m) / limitAt(atDist(m), g, 1);
+  return secs;
+}
 // Leaving the track and coming back (called each frame with whether all four wheels are off, in a
-// race, not behind the Safety Car or in the pit lane, and not when pushed off). The ground covered
-// against the track's own is a shortcut; one that saves CUT seconds, unless the track limits have
-// already cost time, is 5 s, or, if it took a place from a car that was ahead at the start, owes
-// that place back (see owing).
-function cutting(race: Race, r: Racer, off: boolean, dt: number) {
-  if (r.cut) r.cut.driven += dt * Math.abs(r.car.v);
-  if (off && !r.off) {
+// race, not behind the Safety Car or in the pit lane, and not when pushed off). Getting LIFT m past
+// the rejoin CUT seconds sooner than a clean car could is a shortcut, unless the track limits have
+// already cost time: 5 s, or, if it took a place from a car that was ahead at the start, that
+// place is owed back (see owing). `g` is the grip the clean car has.
+function cutting(race: Race, r: Racer, off: boolean, g: number) {
+  if (off && !r.off && !r.cut) {
     if (race.session || race.laps === 1 || race.neutral || r.pit || race.t - r.touchT <= 1000)
       return;
     const ahead = race.racers.filter((o) => o !== r && !o.out && !o.pit && o.dist > r.dist);
-    r.cut = { from: r.dist, driven: 0, t: race.t, ahead: ahead.map((o) => o.id) };
-  } else if (!off && r.off && r.cut) {
-    const { from, driven, t, ahead } = r.cut;
-    r.cut = null;
-    const secs = (race.t - t) / 1000;
-    if (r.finish !== null || race.neutral || !secs || !driven) return;
-    if ((r.dist - from - driven) / (driven / secs) < CUT || r.strikes >= 4) return;
-    const passed = race.racers
-      .filter((o) => ahead.includes(o.id) && !o.out && o.dist < r.dist)
-      .sort((a, b) => b.dist - a.dist)[0];
-    if (!passed) {
-      r.strikes--;
-      return penalise(race, r, FOUL, "Gaining an advantage off track");
-    }
-    const until = r.dist + cornersEnd(race.track, r.p * race.track.LENGTH, GIVE_CORNERS);
-    r.owe = { id: passed.id, until, t: race.t };
-    say(race, "flag", r.id, `${code(race, r)} · Give the position back to ${code(race, passed)}`);
-    if (r.id === 0) radio(race, pick(LINES.giveBack)(code(race, passed)));
+    r.cut = { from: r.dist, t: race.t, ahead: ahead.map((o) => o.id), until: Infinity };
+    return;
   }
+  if (!r.cut) return;
+  const { from, t, ahead } = r.cut;
+  const gained = () => cleanTime(race.track, from, r.dist, g) - (race.t - t) / 1000;
+  if (off) r.cut.until = Infinity;
+  else if (r.off) {
+    r.cut.until = r.dist + LIFT;
+    if (r.id === 0 && r.strikes < 4 && gained() >= CUT) radio(race, pick(LINES.lift), false, true);
+  }
+  // Judged early at the flag or the pit lane, before there's nowhere left to give it back.
+  if (off || (r.dist < r.cut.until && r.finish === null && !r.pit)) return;
+  r.cut = null;
+  if (race.neutral || r.strikes >= 4 || gained() < CUT) return;
+  const passed = race.racers
+    .filter((o) => ahead.includes(o.id) && !o.out && o.dist < r.dist)
+    .sort((a, b) => b.dist - a.dist)[0];
+  if (!passed) {
+    r.strikes--;
+    return penalise(race, r, FOUL, "Gaining an advantage off track");
+  }
+  const end = r.dist + cornersEnd(race.track, r.p * race.track.LENGTH, GIVE_CORNERS);
+  r.owe = { id: passed.id, until: end, t: race.t };
+  say(race, "flag", r.id, `${code(race, r)} · Give the position back to ${code(race, passed)}`);
+  if (r.id === 0) radio(race, pick(LINES.giveBack)(code(race, passed)));
 }
 // A place owed back is given once the car has passed again (or is gone, or the Safety Car's out);
 // otherwise, once it's through GIVE_CORNERS corners, the car takes 10 s instead.
@@ -3612,7 +3631,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
     const entry = s > PIT_IN && s < PIT_OUT + 30 && PIT_SIDE * lateral(car.x, car.y, p) > 0;
     const off = allFourOff(edge) && !entry && r.finish === null && r.lap.start !== null;
     if (off && !r.off && race.t - r.touchT > 1000) strike(race, r);
-    cutting(race, r, off, dt);
+    cutting(race, r, off, grip(1, r.tyre) * wetGrip(TYRES[r.tyre].kind, water));
     owing(race, r);
     r.off = off;
     // On a set near the cliff with no stop planned, the team calls you in anyway.
