@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/harshsandhu44/drive/compare/v1.15.0...v1.15.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **drive:** don't penalise a shortcut whose time is lifted off ([a4c3e98](https://github.com/harshsandhu44/drive/commit/a4c3e98150e6f01347b588a6a47c26af1271f9f1))
+
 ## [1.15.0](https://github.com/harshsandhu44/drive/compare/v1.14.1...v1.15.0) (2026-12-13)
 
 
