@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.1](https://github.com/harshsandhu44/drive/compare/v1.14.0...v1.14.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **drive:** make pro drive as hard as legends ([906e161](https://github.com/harshsandhu44/drive/commit/906e1619eadcabcaaf00c406c63605bffbe61eb7))
+
 ## [1.14.0](https://github.com/harshsandhu44/drive/compare/v1.13.0...v1.14.0) (2026-12-12)
 
 
