@@ -3605,7 +3605,9 @@ export default function Drive() {
           // The flag: the stage fades to black, then the classification comes in row by row.
           // The heading and button stay put; only the positions scroll.
           <div className="absolute inset-0 flex flex-col bg-pit p-4 motion-safe:animate-blackout md:p-8">
-            <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
+            <div
+              className={`mx-auto flex min-h-0 w-full flex-1 flex-col ${result.quali ? "max-w-3xl" : "max-w-5xl"}`}
+            >
               <p
                 className="text-xs font-semibold tracking-wide text-soft uppercase motion-safe:animate-rowin"
                 style={{ animationDelay: "0.9s" }}
