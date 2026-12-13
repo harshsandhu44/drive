@@ -51,8 +51,8 @@ export const lapsOf = ({ share }: (typeof DISTANCES)[number], track: Track) =>
 // Difficulty is mostly the other drivers: a level sets how far from the centreline (0) to the
 // racing line (1) the computer drives, the share of its grip its quickest and slowest drivers
 // dare use (so they brake earlier and corner slower, but run flat out on the straights), and
-// how often it overcooks a corner (never, for legends). Pro cars also get EDGE more grip: on the
-// best line at the limit the computer laps well off a clean human, so that closes it.
+// how often it overcooks a corner (never, for legends). Pro and legends cars also get EDGE more
+// grip: on the best line at the limit the computer laps well off a clean human, so that closes it.
 // The field is eleven two-car teams. Driver 0 is you, in BMW's livery, and driver 1 your
 // teammate, the best driver whose team didn't make the top ten (in F1, Rafael Câmara, F2's
 // leader, rated by eye a little above Lindblad's rookie rating); then that series' top ten teams
@@ -74,10 +74,8 @@ export const lapsOf = ({ share }: (typeof DISTANCES)[number], track: Track) =>
 // second or two. In F1, world champions drive a little quicker, more the more titles (see titled).
 // ponytail: Antonelli's counted a champion for the 2026 title, by the user's call.
 export type Level = "amateur" | "intermediate" | "pro" | "legends";
-// ponytail: tuned in race.check.ts so pro's pole at Monza is a clean qualifying lap from the
-// player (1:20.567, on the 4 MJ battery), Verstappen's in the best car.
-const EDGE = 1.3;
-const LEGEND_EDGE = 1.31;
+// ponytail: tuned in race.check.ts.
+const EDGE = 1.31;
 // A champion's pace: a quarter of a percent for the first title, a twelfth more for each to five,
 // so four (Verstappen's) is half a percent.
 const titled = (n: number) => (n ? 1 + 0.0025 * (1 + (Math.min(n, 5) - 1) / 3) : 1);
@@ -171,8 +169,7 @@ export const aim = (car: Car, [x, y]: [number, number]) => {
 // A computer car's extra grip: its level's edge (1 below pro), or the track's own for pro and
 // legends.
 export const edgeOf = ({ level: lv, track }: Race) =>
-  (lv === "pro" ? track.PRO_EDGE : lv === "legends" ? track.LEGENDS_EDGE : undefined) ??
-  LEVELS[lv].edge;
+  (lv === "pro" || lv === "legends" ? track.F1_EDGE : undefined) ?? LEVELS[lv].edge;
 // A car's grip on its tyres, wing and car, before the water: a computer car's (or your simulated one's) scaled by its edge. Close behind another car its
 // dirty air takes some of that, and so do cold tyres and damage.
 const dryGrip = (race: Race, r: Racer) =>
@@ -343,8 +340,8 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
   pro: level(
     "F1",
     1,
-    [0.98, 0.93],
-    0.015,
+    [0.98, 0.95],
+    0.005,
     EDGE,
     ["CAM", "Rafael Câmara", 84, 76],
     [
@@ -420,13 +417,12 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
       ],
     ],
   ),
-  // ponytail: tuned in race.check.ts against pro.
   legends: level(
     "Legends",
     1,
     [0.98, 0.95],
     0,
-    LEGEND_EDGE,
+    EDGE,
     ["HUN", "James Hunt", 88, 88, 0, 85],
     [
       [
@@ -680,7 +676,7 @@ const WING_DRAG = 0.0028;
 const WING_GRIP = 0.0063;
 export const wingTop = (w: number) => 1 - WING_TOP * (w - 3) - WING_DRAG * (w - 3) ** 2;
 export const wingGrip = (w: number) => 1 + WING_GRIP * (w - 3);
-const STRAY: Record<Level, number> = { amateur: 2, intermediate: 1.5, pro: 1, legends: 0.4 };
+const STRAY: Record<Level, number> = { amateur: 2, intermediate: 1.5, pro: 0.4, legends: 0.4 };
 const aiWing = (track: Track, lv: Level, id: number) => {
   const x = Math.sin(id * 12.9898 + track.LENGTH * 78.233) * 43758.5453;
   const w = Math.round(track.WING + STRAY[lv] * (2 * (x - Math.floor(x)) - 1));
@@ -793,7 +789,7 @@ export const teamPlan = (laps: number, track: Track, tyre: Tyre, water: number[]
 const MISREAD: Record<Level, number> = {
   amateur: 0.9,
   intermediate: 0.6,
-  pro: 0.3,
+  pro: 0.12,
   legends: 0.12,
 };
 // An average lap so far, near enough for how far ahead a forecast's laps fall.
@@ -807,11 +803,12 @@ export const teamWater = (race: Race, team: number, done = 0, seed = team): numb
   const left = forecast(w, lapMs(race), race.laps - done, seed + 1, MISREAD[race.level]);
   return [...Array<number>(done).fill(0), ...left];
 };
-// How far off the best a level's strategists stray, in laps (about 8, 5, 2 and half a second).
+// How far off the best a level's strategists stray, in laps (about 8 seconds, 5, and half a second
+// for pro and legends).
 const CALL: Record<Level, number> = {
   amateur: 0.09,
   intermediate: 0.055,
-  pro: 0.025,
+  pro: 0.006,
   legends: 0.006,
 };
 

@@ -35,11 +35,9 @@ export type TrackDef = {
   // The rear wing (race.ts WINGS) quickest round here, 1 (least) to 5 (most), measured in
   // race.check.ts: the team's suggestion and what the computer's strategists aim for.
   wing: number;
-  // Pro's extra grip here, if the shared one (race.ts EDGE) leaves pro easier or harder than at
-  // Monza; race.check.ts says which.
-  proEdge?: number;
-  // And legends', against theirs (race.ts LEGEND_EDGE).
-  legendsEdge?: number;
+  // Pro's and legends' extra grip here, if the shared one (race.ts EDGE) leaves them easier or
+  // harder than at Monza; race.check.ts says which.
+  f1Edge?: number;
   // How far beyond the tarmac the walls stand, if not RUNOFF: close on a street circuit.
   runoff?: number;
   // What's beyond the walls, if not the park: Monaco's stone blocks, the Strip's towers or sand.
@@ -647,12 +645,11 @@ export function buildTrack(def: TrackDef) {
     id: def.id,
     name: def.name,
     LAPS: def.laps,
-    PRO_EDGE: def.proEdge,
     GRIP_POWER: def.grip,
     STOP_LAPS: def.stop,
     WEAR: def.wear,
     WING: def.wing,
-    LEGENDS_EDGE: def.legendsEdge,
+    F1_EDGE: def.f1Edge,
     RUNOFF: RUN,
     SETTING: def.setting,
     SKY: def.sky,

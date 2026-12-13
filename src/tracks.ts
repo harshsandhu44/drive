@@ -1,13 +1,11 @@
 // The circuits to pick from, in the picker's order. Corners, Straight Mode zones (the old DRS
 // zones) and pit lanes are read off each centreline's curvature and placed against OpenStreetMap
 // by hand; metres are round the lap from the line. Pit lanes are simplified to the main straight
-// on their real side. Grip counts for more or less of a lap from track to track, so proEdge sets
-// pro's extra grip on each one to lap as close to a clean lap as at Monza, so pro is as hard on
-// every track; where the player has set a clean qualifying lap it puts pro's pole on that lap
-// instead (race.check.ts POLE), or 1% off it on the five newest so pro isn't only for them.
-// legendsEdge does the same for legends against pro. Wear is how hard each is on tyres, by eye
-// from Pirelli's ratings: Lusail, Silverstone and Spa the hardest, Monaco the easiest. The street
-// circuits (Monaco, Las Vegas) have their walls close, so their stands are nearer too.
+// on their real side. Grip counts for more or less of a lap from track to track, so f1Edge sets
+// pro's and legends' extra grip on each one (race.check.ts). Wear is
+// how hard each is on tyres, by eye from Pirelli's ratings: Lusail, Silverstone and Spa the
+// hardest, Monaco the easiest. The street circuits (Monaco, Las Vegas) have their walls close, so
+// their stands are nearer too.
 import { AUSTIN_DATA } from "./austin.ts";
 import { BAHRAIN_DATA } from "./bahrain.ts";
 import { BARCELONA_DATA } from "./barcelona.ts";
@@ -101,8 +99,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.106,
     wear: 1.2,
     wing: 2,
-    proEdge: 1.2,
-    legendsEdge: 1.235,
+    f1Edge: 1.235,
   },
   {
     id: "silverstone",
@@ -141,8 +138,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.124,
     wear: 1.25,
     wing: 4,
-    proEdge: 1.27,
-    legendsEdge: 1.315,
+    f1Edge: 1.315,
   },
   {
     id: "interlagos",
@@ -176,8 +172,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.237,
     wear: 1,
     wing: 3,
-    proEdge: 1.22,
-    legendsEdge: 1.27,
+    f1Edge: 1.27,
   },
   {
     id: "redbullring",
@@ -212,8 +207,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.181,
     wear: 0.85,
     wing: 2,
-    proEdge: 1.25,
-    legendsEdge: 1.29,
+    f1Edge: 1.29,
   },
   {
     id: "austin",
@@ -258,8 +252,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.128,
     wear: 1.1,
     wing: 4,
-    proEdge: 1.355,
-    legendsEdge: 1.395,
+    f1Edge: 1.395,
   },
   {
     id: "lasvegas",
@@ -295,8 +288,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.148,
     wear: 0.7,
     wing: 2,
-    proEdge: 1.45,
-    legendsEdge: 1.49,
+    f1Edge: 1.49,
     runoff: 6,
     setting: "strip",
     sky: "night",
@@ -340,8 +332,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.123,
     wear: 0.9,
     wing: 3,
-    proEdge: 1.255,
-    legendsEdge: 1.27,
+    f1Edge: 1.27,
     setting: "desert",
     sky: "sunset",
     smooth: true,
@@ -377,8 +368,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.148,
     wear: 0.6,
     wing: 5,
-    proEdge: 1.28,
-    legendsEdge: 1.305,
+    f1Edge: 1.305,
     runoff: 3,
     setting: "riviera",
     smooth: true,
@@ -418,8 +408,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.197,
     wear: 1.3,
     wing: 3,
-    proEdge: 1.225,
-    legendsEdge: 1.25,
+    f1Edge: 1.25,
     setting: "desert",
     sky: "night",
     smooth: true,
@@ -457,8 +446,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.179,
     wear: 1.0,
     wing: 4,
-    proEdge: 1.203,
-    legendsEdge: 1.235,
+    f1Edge: 1.235,
   },
   {
     id: "hungaroring",
@@ -495,8 +483,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.158,
     wear: 0.9,
     wing: 5,
-    proEdge: 1.216,
-    legendsEdge: 1.222,
+    f1Edge: 1.222,
   },
   {
     id: "barcelona",
@@ -530,8 +517,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.168,
     wear: 1.2,
     wing: 4,
-    proEdge: 1.193,
-    legendsEdge: 1.24,
+    f1Edge: 1.24,
   },
   {
     id: "bahrain",
@@ -570,8 +556,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.15,
     wear: 1.2,
     wing: 3,
-    proEdge: 1.26,
-    legendsEdge: 1.293,
+    f1Edge: 1.293,
     setting: "desert",
     sky: "night",
   },
@@ -605,8 +590,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.182,
     wear: 0.8,
     wing: 3,
-    proEdge: 1.235,
-    legendsEdge: 1.291,
+    f1Edge: 1.291,
   },
   {
     id: "montreal",
@@ -638,8 +622,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.159,
     wear: 0.8,
     wing: 2,
-    proEdge: 1.261,
-    legendsEdge: 1.314,
+    f1Edge: 1.314,
   },
   {
     id: "melbourne",
@@ -677,8 +660,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.142,
     wear: 0.9,
     wing: 3,
-    proEdge: 1.253,
-    legendsEdge: 1.295,
+    f1Edge: 1.295,
   },
   {
     id: "shanghai",
@@ -712,8 +694,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.127,
     wear: 1.1,
     wing: 4,
-    proEdge: 1.211,
-    legendsEdge: 1.237,
+    f1Edge: 1.237,
   },
   {
     id: "portimao",
@@ -751,8 +732,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.179,
     wear: 1.0,
     wing: 4,
-    proEdge: 1.227,
-    legendsEdge: 1.27,
+    f1Edge: 1.27,
     smooth: true,
   },
   {
@@ -790,8 +770,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.146,
     wear: 1.0,
     wing: 2,
-    proEdge: 1.272,
-    legendsEdge: 1.283,
+    f1Edge: 1.283,
     smooth: true,
   },
   {
@@ -830,8 +809,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.134,
     wear: 1.0,
     wing: 3,
-    proEdge: 1.249,
-    legendsEdge: 1.29,
+    f1Edge: 1.29,
     smooth: true,
   },
 ];
