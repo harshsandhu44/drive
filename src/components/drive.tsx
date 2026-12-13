@@ -159,7 +159,7 @@ const clock = (ms: number) => {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 };
 const MAP = "drive-map";
-const MODES = ["Interval", "Leader", "Tyres"] as const;
+const MODES = ["Interval", "Leader", "Tyres", "Relative"] as const;
 // Small and medium are the 600 m round you; large is the whole circuit.
 const MAPS = ["size-28", "size-28 md:size-40", "size-40 md:size-60"];
 const DASH = "-:--.---";
@@ -1171,7 +1171,7 @@ export default function Drive() {
     // The tower and the phone's gaps, twice a second rather than every frame. The tower runs down
     // the stage, above the touch controls: every car if they fit, else the top n, or once you're
     // out of them the top n - 3 and the cars either side of you. T switches its gap column: to
-    // the car ahead, to the leader, or each car's tyres and laps on them.
+    // the car ahead, to the leader, each car's tyres and laps on them, or its time from yours.
     const drawBoard = () => {
       const run = order(race);
       const me = race.racers[0]!;
@@ -1189,6 +1189,11 @@ export default function Drive() {
       // Laps down: by distance while running (to the leader's, which stops at the flag), and by
       // laps once in.
       const lead = Math.min(run[0]!.dist, race.laps * LENGTH);
+      // Another car's time from yours.
+      const relative = (o: (typeof run)[number], sign: string) =>
+        o.cp >= 0 && me.cp >= 0
+          ? `${sign}${Math.abs(gap(race, o) - gap(race, me)).toFixed(1)}`
+          : "";
       run.forEach((r, k) => {
         const row = towerEls.current[k]!;
         row.hidden = cut ? k >= n - 3 && Math.abs(k - at) > 1 : k >= n;
@@ -1217,19 +1222,23 @@ export default function Drive() {
           ? "OUT"
           : m === "Tyres"
             ? String(r.laps - r.set)
-            : !k
-              ? m
-              : m === "Leader" && down > 0
-                ? lapsDown(down).toUpperCase()
-                : r.cp < 0
-                  ? ""
-                  : plus(behind(), 1);
+            : m === "Relative"
+              ? r === me
+                ? m
+                : relative(r, k < at ? "+" : "−")
+              : !k
+                ? m
+                : m === "Leader" && down > 0
+                  ? lapsDown(down).toUpperCase()
+                  : r.cp < 0
+                    ? ""
+                    : plus(behind(), 1);
         row.classList.toggle("bg-lamp", r === me);
       });
-      const near = (o: (typeof run)[number] | undefined, sign: string) =>
-        o && o.cp >= 0 && me.cp >= 0
-          ? `${driver(race, o.id).code} ${sign}${Math.abs(gap(race, o) - gap(race, me)).toFixed(1)}`
-          : "";
+      const near = (o: (typeof run)[number] | undefined, sign: string) => {
+        const t = o && relative(o, sign);
+        return t ? `${driver(race, o.id).code} ${t}` : "";
+      };
       nearEl.current!.textContent = [near(run[at - 1], "+"), near(run[at + 1], "−")]
         .filter(Boolean)
         .join("  ·  ");
