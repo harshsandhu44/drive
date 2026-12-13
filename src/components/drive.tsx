@@ -392,6 +392,7 @@ const qualiRow = (id: number, best: number, sectors: number[]): Result["table"][
   id,
   time: best,
   down: 0,
+  behind: 0,
   best,
   penalty: 0,
   paid: 0,
@@ -1218,7 +1219,7 @@ export default function Drive() {
             ? String(r.laps - r.set)
             : !k
               ? m
-              : down > 0
+              : m === "Leader" && down > 0
                 ? lapsDown(down).toUpperCase()
                 : r.cp < 0
                   ? ""
@@ -3772,11 +3773,13 @@ export default function Drive() {
                                 ? "DSQ"
                                 : r.out
                                   ? `DNF · ${r.out}`
-                                  : r.down
-                                    ? lapsDown(r.down)
-                                    : k
-                                      ? plus((r.time - from) / 1000)
-                                      : fmt(r.time)}
+                                  : toCar && ahead && r.down !== ahead.down
+                                    ? plus(Math.max(0, r.behind - ahead.behind))
+                                    : !toCar && r.down
+                                      ? lapsDown(r.down)
+                                      : k
+                                        ? plus((r.time - from) / 1000)
+                                        : fmt(r.time)}
                           </td>
                           {result.quali && (
                             <>

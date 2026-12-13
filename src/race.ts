@@ -3720,12 +3720,14 @@ export const order = (race: Race) =>
             (a.finish ?? Infinity) + a.penalty - ((b.finish ?? Infinity) + b.penalty)
           : b.dist - a.dist),
     );
-// Seconds behind the leader, from when each passed the same checkpoint; once in, from the
-// winner's flag with penalties added, as the classification will have it.
+// Seconds behind the leader, from when each passed the same checkpoint; once in on the lead lap,
+// from the winner's flag with penalties added, as the classification will have it.
 export const gap = (race: Race, r: Racer) => {
-  if (r.finish === null) return r.cp < 0 ? 0 : (r.cpT - race.cps[r.cp]!) / 1000;
-  // From the quickest on the lead lap: a lapped car's time says nothing.
+  const timed = r.cp < 0 ? 0 : (r.cpT - race.cps[r.cp]!) / 1000;
+  if (r.finish === null) return timed;
   const most = Math.max(...race.racers.map((o) => (o.finish !== null ? o.laps : 0)));
+  // A lapped car's flag time says nothing: it keeps its time at its last checkpoint.
+  if (r.laps < most) return timed + r.penalty / 1000;
   const lead = Math.min(
     ...race.racers.map((o) =>
       o.finish !== null && o.laps === most ? o.finish + o.penalty : Infinity,
@@ -3751,7 +3753,23 @@ export function results(race: Race) {
       const grid = race.grid.indexOf(id) + 1;
       const stintLaps = sets.map((at, k) => (sets[k + 1] ?? r.laps) - at);
       const stops = stints.length - 1;
-      return { id, time, down, best, penalty, paid, stints, stintLaps, stops, out, dsq, grid };
+      // Behind the leader on the road, for intervals between cars on different laps.
+      const behind = gap(race, r);
+      return {
+        id,
+        time,
+        down,
+        behind,
+        best,
+        penalty,
+        paid,
+        stints,
+        stintLaps,
+        stops,
+        out,
+        dsq,
+        grid,
+      };
     })
     .sort((a, b) => +a.dsq - +b.dsq || +!!a.out - +!!b.out || a.down - b.down || a.time - b.time);
 }
