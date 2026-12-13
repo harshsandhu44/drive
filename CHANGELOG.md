@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.15.0](https://github.com/harshsandhu44/drive/compare/v1.14.1...v1.15.0) (2026-12-13)
+
+
+### Features
+
+* **drive:** add a tower view of other cars' times from yours ([e4985d0](https://github.com/harshsandhu44/drive/commit/e4985d0abe74e42b647bc2f530c2e1a861d783eb))
+
+
+### Bug Fixes
+
+* **drive:** show lapped cars' time in the intervals ([e6dbfdd](https://github.com/harshsandhu44/drive/commit/e6dbfdd766c3543e818f6f11a4a796a8f10c9014))
+* **drive:** stop cars passing each other when waved past the safety car ([d4f2025](https://github.com/harshsandhu44/drive/commit/d4f202546fa2264cdfc729b105bf473c5a70dd87))
+* **drive:** widen the race classification ([444acd9](https://github.com/harshsandhu44/drive/commit/444acd91a280afcd2df0fa09afccd8c0674ed6fa))
+
 ## [1.14.1](https://github.com/harshsandhu44/drive/compare/v1.14.0...v1.14.1) (2026-12-13)
 
 
