@@ -149,6 +149,9 @@ const SPACE = 2 * CAR_HALF_WIDTH + 1;
 // is the driver's aggression and this on top.
 const THREAT = 30;
 const COVER_NERVE = 25;
+// Risk: on top of aggression, the chance a driver level with the car it's passing presses on into
+// the braking zone rather than gives the pass up.
+const PRESS_NERVE = 5;
 // Centre to centre, how close a computer car runs behind another at the same speed: tucked up
 // for the tow at 60 m/s and over, and 4 m more by 20 m/s, as through a slow corner cars sit at an
 // angle to each other and the gap round the lap understates how close their corners are.
@@ -1465,7 +1468,7 @@ export function aiInput(r: Racer, race: Race): Input {
       !r.unlap &&
       !race.sc &&
       race.racers.some(level) &&
-      roll < driver(race, r.id).aggression;
+      roll < driver(race, r.id).aggression + PRESS_NERVE;
   }
   // Defending, as F1 allows it: one move on the straight, to the side a car close behind for the
   // same place has pulled out to, never across one already alongside (which gets a car's width
