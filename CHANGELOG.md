@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/harshsandhu44/drive/compare/v1.15.1...v1.16.0) (2026-12-17)
+
+
+### Features
+
+* **drive:** let drivers take more risk passing into a braking zone ([ab688c5](https://github.com/harshsandhu44/drive/commit/ab688c5cbe87244634588dfabeae1a079818ba7a))
+
 ## [1.15.1](https://github.com/harshsandhu44/drive/compare/v1.15.0...v1.15.1) (2026-12-13)
 
 
