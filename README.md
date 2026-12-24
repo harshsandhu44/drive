@@ -7,6 +7,8 @@ built with Next.js and three.js.
 - Qualifying, tyre compounds and pit stops, rain with inters and wets, safety cars, damage and breakdowns
 - 2026 power units: battery deployment, Straight Mode and Overtake Mode
 - Four levels: Amateur (F3), Intermediate (F2), Pro (F1) and Legends (champions)
+- Career mode: pick a series and team, then race season after season as drivers age, retire, change team and move up the series, with contract offers and extensions between seasons
+- Race strategy: build each plan stint by stint on the grid or from the pause menu, and the pit wall keeps to it
 - Keyboard or touch controls, with your records saved in the browser
 
 ## Controls
