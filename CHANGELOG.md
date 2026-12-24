@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.17.0](https://github.com/harshsandhu44/drive/compare/v1.16.0...v1.17.0) (2026-12-24)
+
+
+### Features
+
+* **drive:** add the career world: ageing, retirements, moves and contracts ([3e1c85d](https://github.com/harshsandhu44/drive/commit/3e1c85dcc5e83bd1bd1be1871500c44bdf4059aa))
+* **drive:** keep a career's record and show it when you retire ([90d5eaa](https://github.com/harshsandhu44/drive/commit/90d5eaa4b38c1fe2ce83ce1179200ce2f3e56010))
+* **drive:** open a buffer behind the Safety Car and let the leader pick the restart ([9398fa2](https://github.com/harshsandhu44/drive/commit/9398fa2d2f30a7faeab17cdee280944732342283))
+* **drive:** play a career across seasons, with contract talks between them ([b6ae6fe](https://github.com/harshsandhu44/drive/commit/b6ae6fea1ad1ed786a76c757fe831ccde3a1cd73))
+* **drive:** run a career's cars through the race engine and tune its movement ([4e00f18](https://github.com/harshsandhu44/drive/commit/4e00f180855ca58559b74b4299d478583e1a9674))
+* **drive:** tune the career world against F1's turnover and add it to the check ([71d6125](https://github.com/harshsandhu44/drive/commit/71d6125e208de58587421c5fe541e1a05424b183))
+* **drive:** write your own race strategy and have the wall keep to it ([ff6da77](https://github.com/harshsandhu44/drive/commit/ff6da7716568613d29fab121222cc02ab424f82a))
+
+
+### Bug Fixes
+
+* **drive:** abandoning a career season ends the career, not just the season ([56d7eef](https://github.com/harshsandhu44/drive/commit/56d7eef443302eb70bffadc303108bf346038f66))
+* **drive:** convert a driver's rating when he changes series ([050ef1f](https://github.com/harshsandhu44/drive/commit/050ef1fde857bf619071e905125032ba86b1829d))
+
 ## [1.16.0](https://github.com/harshsandhu44/drive/compare/v1.15.1...v1.16.0) (2026-12-17)
 
 
