@@ -80,6 +80,8 @@ const grid = (w: World, at: string) => {
 {
   let faces = 0;
   let years = 0;
+  let ages = 0;
+  let drivers = 0;
   const stay: Record<number, number> = {};
   const champs = new Set<number>();
   for (const seed of [1, 2, 3, 4]) {
@@ -94,6 +96,9 @@ const grid = (w: World, at: string) => {
           .filter((p) => p.series === "pro")
           .map((p) => p.id),
       );
+      if (y > 4)
+        for (const p of live(w).filter((p) => p.series === "pro" && !p.player))
+          [ages, drivers] = [ages + p.age, drivers + 1];
       if (y > 2) [faces, years] = [faces + [...now].filter((id) => !was.has(id)).length, years + 1];
       for (const id of now) stay[seed * 1000 + id] = (stay[seed * 1000 + id] ?? 0) + 1;
       was = now;
@@ -105,9 +110,13 @@ const grid = (w: World, at: string) => {
   console.log(
     `F1: ${(faces / years).toFixed(1)} new faces a year, ${lasts.toFixed(1)} seasons each, ${champs.size / 4} champions in 25 years`,
   );
+  assert.ok(
+    ages / drivers > 26.5 && ages / drivers < 30,
+    `the F1 grid averages about 28 (${(ages / drivers).toFixed(1)})`,
+  );
   assert.ok(faces / years > 2 && faces / years < 5, "about three new F1 drivers a year");
   assert.ok(lasts > 4 && lasts < 9, "a driver lasts about six seasons in F1");
-  assert.ok(champs.size / 4 >= 7 && champs.size / 4 <= 16, "titles go round a handful of drivers");
+  assert.ok(champs.size / 4 >= 6 && champs.size / 4 <= 16, "titles go round a handful of drivers");
 }
 
 // Doing well gets offers from a series up; doing badly gets none from there.

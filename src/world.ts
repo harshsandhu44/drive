@@ -19,10 +19,10 @@ const CAR_PTS = 12;
 const LUCK = 6;
 const DNF = 0.07;
 // A team keeps its driver over an equal one by this much.
-const LOYAL = 4;
+const LOYAL = 7;
 // Where age starts to take a rating, and where a driver may retire: the odds grow each year over.
-const PRIME = 33;
-const RETIRE_AT = 34;
+const PRIME = 35;
+const RETIRE_AT = 37;
 
 export type Pilot = {
   id: number;
@@ -186,7 +186,7 @@ export const value = (p: Pilot) =>
   p.pace +
   (p.last ? 12 * (1 - (p.last.rank - 1) / Math.max(1, p.last.of - 1)) : 0) +
   (p.age < 24 ? (p.potential - 50) / 10 : 0) -
-  Math.max(0, p.age - 32) * 0.5;
+  Math.max(0, p.age - 35) * 0.5;
 // How long a team signs him for: three years for one well above the series' average, one for one
 // below it.
 const yearsFor = (w: World, p: Pilot) => {
@@ -403,6 +403,10 @@ function market(w: World, rand: () => number) {
         }
         if (!best) continue;
         const { p, score } = best;
+        // A rating's worth is series by series: a step up costs STEP of it, a step down gives it back.
+        const shift = STEP * (idx(s) - idx(p.series));
+        p.pace = clamp(p.pace - shift, 30, 99);
+        p.aware = clamp(p.aware - shift, 30, 99);
         [p.series, p.team, p.until] = [s, t, w.year + yearsFor(w, p)];
         free.delete(p.id);
         done.push({ s, t, id: p.id, score });
