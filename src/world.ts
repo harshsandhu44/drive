@@ -1,0 +1,411 @@
+// A career's world: every driver in F3, F2 and F1 with an age, a rating and a contract, and the
+// year's turn: the other series' seasons run fast from ratings, drivers age, retire, step up or
+// down a series and change team, as teams offer, extend or drop them on how they did. Yours is
+// the one season you drive; its table comes in as `played`. Pure and seeded, so a year repeats.
+import { LEVELS, POINTS, TIERS } from "./race.ts";
+
+export const SERIES = ["amateur", "intermediate", "pro"] as const;
+export type Series = (typeof SERIES)[number];
+const idx = (s: Series) => SERIES.indexOf(s);
+// Rounds in a fast season.
+const ROUNDS: Record<Series, number> = { amateur: 10, intermediate: 14, pro: 24 };
+// The oldest a driver's allowed to be in a series before he's aged out of it.
+const AGE_MAX: Record<Series, number> = { amateur: 22, intermediate: 26, pro: 99 };
+// Rating points between series: a driver moving up loses this much of his rating's worth.
+const STEP = 6;
+// What a team's car's worth in rating points, best to worst; a round's luck, and its odds of a
+// retirement. ponytail: tuned by eye in world.check.ts.
+const CAR_PTS = 12;
+const LUCK = 8;
+const DNF = 0.07;
+// A team keeps its driver over an equal one by this much.
+const LOYAL = 4;
+// Where age starts to take a rating, and where a driver may retire: the odds grow each year over.
+const PRIME = 33;
+const RETIRE_AT = 34;
+
+export type Pilot = {
+  id: number;
+  code: string;
+  name: string;
+  age: number;
+  pace: number;
+  aware: number;
+  aggression: number;
+  potential: number;
+  titles: number;
+  // Where he drives, and the last year his contract covers.
+  series: Series;
+  team: number;
+  until: number;
+  // The year he retired, or lost his seat for good.
+  retired?: number;
+  player?: true;
+  // His last season: place, of how many.
+  last?: { series: Series; rank: number; of: number };
+};
+export type World = {
+  year: number;
+  seed: number;
+  nextId: number;
+  pilots: Pilot[];
+  // Each team's car, 0 to 1, by series and roster team.
+  cars: Record<Series, number[]>;
+  history: { year: number; series: Series; champion: number }[];
+};
+export type Offer = { series: Series; team: number; years: number; kind: "extension" | "new" };
+export type Played = { series: Series; points: Record<number, number> };
+
+const rngOf = (seed: number) => {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+const yearRng = (w: World) => rngOf(w.seed ^ Math.imul(w.year + 1, 2654435761));
+const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+
+// F1's real ages, by eye, for the drivers who are known; the rest are dealt.
+const AGES: Record<string, number> = {
+  HAM: 41,
+  ALO: 45,
+  VER: 29,
+  NOR: 27,
+  LEC: 29,
+  RUS: 28,
+  ANT: 20,
+  PIA: 25,
+  SAI: 32,
+  HUL: 39,
+  GAS: 30,
+  OCO: 30,
+  ALB: 30,
+  STR: 28,
+  HAD: 22,
+  LAW: 24,
+  COL: 23,
+  BEA: 21,
+  BOR: 22,
+  LIN: 19,
+};
+const FIRST = [
+  "Luca",
+  "Marco",
+  "Theo",
+  "Oscar",
+  "Jonas",
+  "Kai",
+  "Mateo",
+  "Arvid",
+  "Zane",
+  "Leo",
+  "Nico",
+  "Felix",
+  "Rafa",
+  "Dario",
+  "Emil",
+  "Hugo",
+  "Yuki",
+  "Sacha",
+  "Tom",
+  "Ivan",
+];
+const LAST = [
+  "Rossi",
+  "Berg",
+  "Hartmann",
+  "Ferreira",
+  "Lindqvist",
+  "Okafor",
+  "Moreau",
+  "Nakamura",
+  "Vidal",
+  "Kovac",
+  "Duarte",
+  "Brandt",
+  "Salazar",
+  "Weber",
+  "Costa",
+  "Novak",
+  "Haddad",
+  "Ruiz",
+  "Larsen",
+  "Tanaka",
+];
+
+const rookie = (w: World, rand: () => number): Pilot => {
+  const first = FIRST[Math.floor(rand() * FIRST.length)]!;
+  const last = LAST[Math.floor(rand() * LAST.length)]!;
+  return {
+    id: w.nextId++,
+    code: last.slice(0, 3).toUpperCase(),
+    name: `${first} ${last}`,
+    age: 16 + Math.floor(rand() * 3),
+    pace: 72 + Math.floor(rand() * 22),
+    aware: 72 + Math.floor(rand() * 22),
+    aggression: 30 + Math.floor(rand() * 40),
+    potential: 30 + Math.floor(rand() * 69),
+    titles: 0,
+    series: "amateur",
+    team: 0,
+    until: 0,
+  };
+};
+
+const live = (w: World) => w.pilots.filter((p) => p.retired === undefined);
+export const playerOf = (w: World) => w.pilots.find((p) => p.player);
+const avgPace = (w: World, s: Series) => {
+  const ps = live(w).filter((p) => p.series === s);
+  return ps.reduce((n, p) => n + p.pace, 0) / Math.max(1, ps.length);
+};
+// What a team makes of a driver in his own series: rating, how he did, a young one's promise, an
+// old one's years.
+export const value = (p: Pilot) =>
+  p.pace +
+  (p.last ? 8 * (1 - (p.last.rank - 1) / Math.max(1, p.last.of - 1)) : 0) +
+  (p.age < 24 ? (p.potential - 50) / 10 : 0) -
+  Math.max(0, p.age - 32) * 0.5;
+// How long a team signs him for: three years for one well above the series' average, one for one
+// below it.
+const yearsFor = (w: World, p: Pilot) => {
+  const over = value(p) - avgPace(w, p.series) - 4;
+  return over >= 8 ? 3 : over >= 0 ? 2 : 1;
+};
+
+// A new world: the 2026 grids, you in `team` of `series` (BMW is team 0) in the seat of that
+// team's weaker driver, who goes to BMW, as in the season mode; everyone else's age and contract
+// dealt from the seed.
+export function create(seed: number, series: Series, team: number, year = 2026): World {
+  const rand = rngOf(seed);
+  const w: World = { year, seed, nextId: 0, pilots: [], cars: {} as World["cars"], history: [] };
+  const newFace = {} as Record<Series, number>;
+  for (const s of SERIES) {
+    const lv = LEVELS[s];
+    w.cars[s] =
+      s === "pro" ? TIERS.flat().map((o) => 1 - o) : lv.teams.map(() => 0.25 + 0.5 * rand());
+    lv.drivers.forEach((d, k) => {
+      const base = s === "pro" ? 20 : s === "intermediate" ? 18 : 16;
+      const pilot: Pilot = {
+        id: w.nextId++,
+        code: d.code,
+        name: d.name,
+        age: AGES[d.code] ?? base + Math.floor(rand() * (s === "pro" ? 18 : 5)),
+        pace: d.pace,
+        aware: d.aware,
+        aggression: d.aggression,
+        potential: d.potential,
+        titles: d.titles,
+        series: s,
+        team: k >> 1,
+        until: year + Math.floor(rand() * 3),
+      };
+      if (k === 0) newFace[s] = pilot.id;
+      // The slot BMW's "You" holds in each series is a new face's.
+      w.pilots.push(
+        k === 0
+          ? { ...rookie(w, rand), id: pilot.id, series: s, team: 0, until: pilot.until }
+          : pilot,
+      );
+    });
+  }
+  // BMW's new face makes way: with another team picked, its weaker driver goes to BMW and you
+  // take his seat; with BMW picked, you take the new face's.
+  const fresh = w.pilots.find((p) => p.id === newFace[series])!;
+  const out = team
+    ? w.pilots
+        .filter((p) => p.series === series && p.team === team)
+        .reduce((a, b) => (b.pace < a.pace ? b : a))
+    : fresh;
+  w.pilots.splice(w.pilots.indexOf(fresh), 1);
+  const base = avgPace(w, series);
+  if (team) out.team = 0;
+  w.pilots.push({
+    id: w.nextId++,
+    code: "YOU",
+    name: "You",
+    age: { amateur: 17, intermediate: 19, pro: 22 }[series],
+    pace: base,
+    aware: base,
+    aggression: 50,
+    potential: 70,
+    titles: 0,
+    series,
+    team,
+    until: year + 1,
+    player: true,
+  });
+  return w;
+}
+
+// A fast season of `s`: each driver's rating, his car and a round's luck, a retirement now and then,
+// scored as F1's are. Most points first.
+function sim(w: World, s: Series, rand: () => number) {
+  const ps = live(w).filter((p) => p.series === s);
+  const pts = Object.fromEntries(ps.map((p) => [p.id, 0]));
+  for (let r = 0; r < ROUNDS[s]; r++)
+    ps.map((p) => ({
+      p,
+      score:
+        rand() < DNF
+          ? -Infinity
+          : p.pace + CAR_PTS * w.cars[s][p.team]! + LUCK * (rand() + rand() + rand() - 1.5),
+    }))
+      .sort((a, b) => b.score - a.score)
+      .forEach(({ score }, k, all) => {
+        if (score > -Infinity) pts[all[k]!.p.id]! += POINTS[k] ?? 0;
+      });
+  return pts;
+}
+
+// A driver a year on: the young come on as far as their potential takes them, the old decline.
+const evolve = (p: Pilot, rand: () => number) => {
+  p.age++;
+  const d =
+    (p.age < 26 ? (26 - p.age) * 0.5 * (0.5 + p.potential / 99) : 0) -
+    (p.age > PRIME ? (p.age - PRIME) * 0.9 : 0) +
+    (rand() - 0.5) * 2;
+  p.pace = clamp(p.pace + d, 30, 99);
+  p.aware = clamp(p.aware + d, 30, 99);
+};
+
+// The season's over: the other series' run, `played` standing in for yours. Drivers' ages and
+// ratings turn, titles go, and the old retire. Contracts run out in the market after this.
+export function finish(w0: World, played?: Played) {
+  const w = structuredClone(w0);
+  const rand = yearRng(w);
+  const tables = {} as Record<Series, { id: number; points: number }[]>;
+  for (const s of SERIES) {
+    const pts =
+      played?.series === s
+        ? Object.fromEntries(
+            live(w)
+              .filter((p) => p.series === s)
+              .map((p) => [p.id, played.points[p.id] ?? 0]),
+          )
+        : sim(w, s, rand);
+    const rows = Object.entries(pts)
+      .map(([id, points]) => ({ id: +id, points }))
+      .sort((a, b) => b.points - a.points);
+    tables[s] = rows;
+    rows.forEach((r, k) => {
+      w.pilots.find((p) => p.id === r.id)!.last = { series: s, rank: k + 1, of: rows.length };
+    });
+    w.pilots.find((p) => p.id === rows[0]!.id)!.titles++;
+    w.history.push({ year: w.year, series: s, champion: rows[0]!.id });
+  }
+  for (const p of live(w)) {
+    // Your own rating follows how you did, towards the rating of whoever finished where you did.
+    if (p.player) {
+      const field = live(w)
+        .filter((q) => q.series === p.series && !q.player)
+        .map((q) => q.pace)
+        .sort((a, b) => b - a);
+      p.pace = 0.5 * p.pace + 0.5 * (field[Math.min(field.length - 1, p.last!.rank - 1)] ?? p.pace);
+      p.aware = p.pace;
+      p.age++;
+      continue;
+    }
+    evolve(p, rand);
+    const over = p.age - RETIRE_AT + 1;
+    if (over > 0 && rand() < Math.min(1, over * 0.15)) p.retired = w.year;
+  }
+  // The cars drift towards the middle, with a year's progress of their own.
+  for (const s of SERIES)
+    w.cars[s] = w.cars[s].map((c) => clamp(0.8 * c + 0.1 + 0.3 * (rand() - 0.5), 0, 1));
+  return { world: w, tables };
+}
+
+type Signing = { s: Series; t: number; id: number; score: number };
+// What a team makes of a candidate for its seat in `s`: his worth in that series, and a loyal team's
+// bonus for its own driver.
+const scoreFor = (p: Pilot, s: Series, t: number) =>
+  value(p) - STEP * (idx(s) - idx(p.series)) + (p.series === s && p.team === t ? LOYAL : 0);
+
+// The market: from F1 down, the best teams first, each fills its open seats, from those whose
+// contracts have run out (its own driver with a loyal team's bonus) and, a series up, the top three
+// of the series below, bought out. Whoever's left unseated after it retires. F3's short of drivers
+// are new faces. Everyone signed is in `done`.
+function market(w: World, rand: () => number) {
+  const done: Signing[] = [];
+  const seated = (s: Series, t: number) =>
+    live(w).filter((p) => p.series === s && p.team === t && p.until > w.year).length;
+  const free = new Set(
+    live(w)
+      .filter((p) => p.until <= w.year)
+      .map((p) => p.id),
+  );
+  for (const s of [...SERIES].reverse()) {
+    const teams = LEVELS[s].teams.map((_, t) => t).sort((a, b) => w.cars[s][b]! - w.cars[s][a]!);
+    for (const t of teams)
+      for (let n = seated(s, t); n < 2; n++) {
+        const pool = live(w).filter(
+          (p) =>
+            p.age <= AGE_MAX[s] &&
+            idx(p.series) >= idx(s) - 1 &&
+            !p.player &&
+            (free.has(p.id) ||
+              (idx(p.series) === idx(s) - 1 && p.until > w.year && (p.last?.rank ?? 99) <= 3)),
+        );
+        let best = pool
+          .map((p) => ({ p, score: scoreFor(p, s, t) + rand() * 1.5 }))
+          .sort((a, b) => b.score - a.score)[0];
+        if (!best && s === "amateur") {
+          const p = rookie(w, rand);
+          w.pilots.push(p);
+          best = { p, score: value(p) };
+        }
+        if (!best) continue;
+        const { p, score } = best;
+        [p.series, p.team, p.until] = [s, t, w.year + yearsFor(w, p)];
+        free.delete(p.id);
+        done.push({ s, t, id: p.id, score });
+      }
+  }
+  for (const p of live(w)) if (p.until <= w.year && !p.player) p.retired = w.year;
+  return done;
+}
+
+// What teams would sign you for: any seat in your series or one either side that the market gave to
+// someone worth less than you; your own team's counts as an extension. With your contract still
+// running there's none, bar an early extension in its last year.
+export function offers(w0: World): Offer[] {
+  const me = playerOf(w0);
+  if (!me || me.retired !== undefined) return [];
+  if (me.until > w0.year)
+    return me.until === w0.year + 1 && value(me) >= avgPace(w0, me.series)
+      ? [{ series: me.series, team: me.team, years: yearsFor(w0, me), kind: "extension" }]
+      : [];
+  const w = structuredClone(w0);
+  const you = playerOf(w)!;
+  you.retired = w.year;
+  const done = market(w, yearRng(w));
+  const years = yearsFor(w0, me);
+  return done
+    .filter((d) => Math.abs(idx(d.s) - idx(me.series)) <= 1 && scoreFor(me, d.s, d.t) > d.score + 1)
+    .sort((a, b) => w.cars[b.s][b.t]! - w.cars[a.s][a.t]! + 10 * (idx(b.s) - idx(a.s)))
+    .slice(0, 5)
+    .map((d) => ({
+      series: d.s,
+      team: d.t,
+      years,
+      kind: d.s === me.series && d.t === me.team ? "extension" : "new",
+    }));
+}
+
+// The market with your choice made, and the new year begun: sign an offer, extend early, or `retire`
+// (or, with no offer and your contract up, you're out).
+export function next(w0: World, choice?: Offer | "retire"): World {
+  const w = structuredClone(w0);
+  const you = playerOf(w);
+  if (you && you.retired === undefined) {
+    if (choice && choice !== "retire")
+      [you.series, you.team, you.until] = [choice.series, choice.team, w.year + choice.years];
+    else if (choice === "retire" || you.until <= w.year) you.retired = w.year;
+  }
+  market(w, yearRng(w));
+  w.year++;
+  return w;
+}

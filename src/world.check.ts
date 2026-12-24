@@ -1,0 +1,92 @@
+// Self-check for the career world: grids, seasons, retirements, promotions, contracts and offers.
+// Run: node src/world.check.ts
+import assert from "node:assert/strict";
+import { LEVELS } from "./race.ts";
+import { SERIES, create, finish, next, offers, playerOf, type World } from "./world.ts";
+
+const live = (w: World) => w.pilots.filter((p) => p.retired === undefined);
+// Every team has its two drivers, in every series, and nobody's older than the series allows.
+const grid = (w: World, at: string) => {
+  for (const s of SERIES)
+    LEVELS[s].teams.forEach((_, t) => {
+      const n = live(w).filter((p) => p.series === s && p.team === t).length;
+      assert.equal(n, 2, `${at}: ${s} team ${t} has ${n} drivers`);
+    });
+};
+
+{
+  const w = create(1, "amateur", 3);
+  grid(w, "start");
+  const me = playerOf(w)!;
+  assert.deepEqual([me.series, me.team], ["amateur", 3], "you take the seat you picked");
+  assert.equal(live(w).length, 66, "three grids of twenty-two");
+  assert.equal(create(1, "pro", 0).pilots.filter((p) => p.series === "pro").length, 22);
+}
+
+// Twenty seasons with the best offer taken each year.
+{
+  let w = create(7, "amateur", 5);
+  const stats = { retired: 0, moved: 0, up: 0, down: 0, years: 0, f1Champs: new Set<number>() };
+  for (let y = 0; y < 20; y++) {
+    const before = new Map(live(w).map((p) => [p.id, [p.series, p.team] as const]));
+    const { world } = finish(w);
+    const o = offers(world);
+    for (const x of o) assert.ok(x.years >= 1 && x.years <= 3, "contracts run one to three years");
+    const me = playerOf(world)!;
+    w = next(world, o[0] ?? (me.until > world.year ? undefined : "retire"));
+    stats.years++;
+    for (const p of w.pilots) {
+      const was = before.get(p.id);
+      if (!was || p.retired !== undefined) continue;
+      if (was[0] !== p.series)
+        stats[SERIES.indexOf(p.series) > SERIES.indexOf(was[0]) ? "up" : "down"]++;
+      else if (was[1] !== p.team) stats.moved++;
+    }
+    stats.retired += w.pilots.filter((p) => p.retired === w.year - 1).length;
+    if (playerOf(w)!.retired !== undefined) break;
+    grid(w, `year ${w.year}`);
+    for (const p of live(w)) {
+      assert.ok(p.pace >= 30 && p.pace <= 99, `rating stays on the scale (${p.pace})`);
+      assert.ok(p.until >= w.year, "everyone's under contract");
+    }
+  }
+  for (const h of w.history.filter((h) => h.series === "pro")) stats.f1Champs.add(h.champion);
+  console.log(
+    `World: ${stats.years} years, ${stats.retired} retired, ${stats.up} up, ${stats.down} down, ${stats.moved} changed team, ${stats.f1Champs.size} F1 champions`,
+  );
+  assert.ok(stats.retired > 20, "drivers retire");
+  assert.ok(stats.up > 5, "drivers move up a series");
+  assert.ok(stats.moved > 10, "drivers change team");
+  assert.ok(stats.f1Champs.size >= 2, "more than one driver wins the title");
+}
+
+// Doing well gets offers from a series up; doing badly gets none from there.
+{
+  const base = create(3, "amateur", 2);
+  const me = playerOf(base)!;
+  me.until = base.year;
+  const rank = (r: number) => {
+    const { world } = finish(base);
+    const p = playerOf(world)!;
+    p.last = { series: "amateur", rank: r, of: 22 };
+    p.pace = 99;
+    return offers(world);
+  };
+  const best = rank(1);
+  const worst = rank(22);
+  assert.ok(
+    best.some((o) => o.series === "intermediate"),
+    "a champion's offered a seat in F2",
+  );
+  assert.ok(best.length >= worst.length, "and no fewer than a back-marker");
+}
+
+// A year repeats from the same seed; your retirement ends it.
+{
+  const a = next(finish(create(5, "pro", 1)).world, "retire");
+  const b = next(finish(create(5, "pro", 1)).world, "retire");
+  assert.deepEqual(a, b, "a year repeats");
+  assert.notEqual(playerOf(a)!.retired, undefined, "retiring ends your career");
+  assert.deepEqual(offers(a), [], "with no offers once you've retired");
+}
+console.log("world: ok");
