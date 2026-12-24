@@ -16,10 +16,10 @@ const STEP = 6;
 // What a team's car's worth in rating points, best to worst; a round's luck, and its odds of a
 // retirement. ponytail: tuned by eye in world.check.ts.
 const CAR_PTS = 12;
-const LUCK = 8;
+const LUCK = 6;
 const DNF = 0.07;
 // A team keeps its driver over an equal one by this much.
-const LOYAL = 4;
+const LOYAL = 6;
 // Where age starts to take a rating, and where a driver may retire: the odds grow each year over.
 const PRIME = 33;
 const RETIRE_AT = 34;
@@ -68,6 +68,8 @@ export type Offer = { series: Series; team: number; years: number; kind: "extens
 export type Played = {
   series: Series;
   points: Record<number, number>;
+  // The drivers' championship order with ties settled (countback), if it's not by points alone.
+  order?: number[];
   // Your wins and podiums, which the fast seasons don't keep.
   wins?: number;
   podiums?: number;
@@ -210,7 +212,7 @@ export function create(seed: number, series: Series, team: number, year = 2026):
   for (const s of SERIES) {
     const lv = LEVELS[s];
     w.cars[s] =
-      s === "pro" ? TIERS.flat().map((o) => 1 - o) : lv.teams.map(() => 0.25 + 0.5 * rand());
+      s === "pro" ? TIERS.flat().map((o) => 1 - o) : lv.teams.map(() => 0.4 + 0.2 * rand());
     lv.drivers.forEach((d, k) => {
       const base = s === "pro" ? 20 : s === "intermediate" ? 18 : 16;
       const pilot: Pilot = {
@@ -311,9 +313,10 @@ export function finish(w0: World, played?: Played) {
               .map((p) => [p.id, played.points[p.id] ?? 0]),
           )
         : sim(w, s, rand);
+    const at = (id: number) => (played?.series === s ? (played.order?.indexOf(id) ?? 0) : 0);
     const rows = Object.entries(pts)
       .map(([id, points]) => ({ id: +id, points }))
-      .sort((a, b) => b.points - a.points);
+      .sort((a, b) => b.points - a.points || at(a.id) - at(b.id));
     tables[s] = rows;
     rows.forEach((r, k) => {
       w.pilots.find((p) => p.id === r.id)!.last = { series: s, rank: k + 1, of: rows.length };
@@ -351,7 +354,11 @@ export function finish(w0: World, played?: Played) {
   }
   // The cars drift towards the middle, with a year's progress of their own.
   for (const s of SERIES)
-    w.cars[s] = w.cars[s].map((c) => clamp(0.8 * c + 0.1 + 0.3 * (rand() - 0.5), 0, 1));
+    w.cars[s] = w.cars[s].map((c) =>
+      s === "pro"
+        ? clamp(0.9 * c + 0.05 + 0.2 * (rand() - 0.5), 0, 1)
+        : clamp(0.9 * c + 0.05 + 0.1 * (rand() - 0.5), 0.3, 0.7),
+    );
   return { world: w, tables };
 }
 

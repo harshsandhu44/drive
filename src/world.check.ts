@@ -1,7 +1,8 @@
 // Self-check for the career world: grids, seasons, retirements, promotions, contracts and offers.
 // Run: node src/world.check.ts
 import assert from "node:assert/strict";
-import { LEVELS } from "./race.ts";
+import { GRID, LEVELS, driver, newRace, setCars, setRoster, tick } from "./race.ts";
+import { getTrack } from "./tracks.ts";
 import {
   SERIES,
   create,
@@ -95,6 +96,19 @@ const grid = (w: World, at: string) => {
   assert.ok(best.length >= worst.length, "and no fewer than a back-marker");
 }
 
+// Drivers level on points rank by the order they're given.
+{
+  const { world, tables } = finish(create(6, "amateur", 1), {
+    series: "amateur",
+    points: {},
+    order: [],
+  });
+  void world;
+  assert.equal(tables.amateur.length, 22);
+  const ids = tables.amateur.map((r) => r.id).reverse();
+  const w2 = finish(create(6, "amateur", 1), { series: "amateur", points: {}, order: ids }).world;
+  assert.equal(w2.pilots.find((p) => p.id === ids[0])!.last!.rank, 1, "the order breaks a tie");
+}
 // A year repeats from the same seed; your retirement ends it.
 {
   const a = next(
@@ -134,5 +148,38 @@ const grid = (w: World, at: string) => {
     const mate = w.pilots.find((p) => p.id === ids[1])!;
     assert.deepEqual([mate.series, mate.team], [series, team], "beside you is your teammate");
   }
+}
+// A race on a world's lineup: the world's drivers and cars, and the field drives round.
+{
+  const w = create(4, "pro", 3);
+  const { series, drivers, seats } = lineupOf(w);
+  setRoster(series, drivers);
+  const strong = w.cars.pro.map((_, t) => (t === 7 ? 1 : 0.2));
+  setCars(series, strong);
+  const race = newRace(
+    getTrack("monza"),
+    GRID,
+    Math.random,
+    "medium",
+    series,
+    5,
+    false,
+    undefined,
+    seats,
+  );
+  assert.equal(driver(race, 1).name, drivers[seats[1]!]!.name, "the world's driver is in the car");
+  assert.ok(race.cars[7]! > race.cars[2]!, "and the world's car under him");
+  for (let f = 0; f < 60 * 30; f++) tick(race, { gas: false, brake: false, steer: 0 }, 1 / 30);
+  assert.ok(
+    race.racers.filter((r) => r.id > 1).every((r) => r.dist > 100 && Number.isFinite(r.car.x)),
+    "the field races",
+  );
+  setRoster(series, null);
+  setCars(series, null);
+  assert.equal(
+    driver(race, 2).code,
+    LEVELS.pro.drivers[seats[2]!]!.code,
+    "and the listed drivers are back",
+  );
 }
 console.log("world: ok");

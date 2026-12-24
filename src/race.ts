@@ -92,17 +92,26 @@ const PER_S = 0.02;
 // Each team's car, as a share of the best's grip and top speed: from offsets in team order, or
 // drawn for a weekend (all the best car below pro).
 export const carsOf = (offsets: number[]) => offsets.map((s) => 1 - PER_S * s);
+// A career world's cars (0 to 1 each, by roster team) in place of the weekend's draw, or the draw
+// back with null. F1's span the tiers; F2 and F3 are near spec cars.
+const WORLD_CARS: Partial<Record<Level, number[]>> = {};
+export const setCars = (lv: Level, strengths: number[] | null) => {
+  if (strengths) WORLD_CARS[lv] = strengths.map((c) => (1 - c) * (lv === "pro" ? 0.925 : 0.15));
+  else delete WORLD_CARS[lv];
+};
 export const drawCars = (lv: Level, rand = Math.random) =>
-  carsOf(
-    lv === "pro"
-      ? TIERS.flatMap((t) =>
-          t
-            .map((s) => [rand(), s] as const)
-            .sort((a, b) => a[0] - b[0])
-            .map(([, s]) => s),
-        )
-      : Array<number>(CARS / 2).fill(0),
-  );
+  WORLD_CARS[lv]
+    ? carsOf(WORLD_CARS[lv])
+    : carsOf(
+        lv === "pro"
+          ? TIERS.flatMap((t) =>
+              t
+                .map((s) => [rand(), s] as const)
+                .sort((a, b) => a[0] - b[0])
+                .map(([, s]) => s),
+            )
+          : Array<number>(CARS / 2).fill(0),
+      );
 // Pro's form: rating points added to each driver's pace in a round of a season. A driver's form
 // drifts round to round (ARC of it carries on), with a smaller spike of its own each weekend, both
 // scaled by his potential, so who's quickest changes over a season without the cars' tiers

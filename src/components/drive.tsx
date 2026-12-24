@@ -98,6 +98,7 @@ import {
   type Outlook,
   HIGH_T,
   LOW_T,
+  setCars,
   setRoster,
 } from "@/race";
 import {
@@ -782,8 +783,14 @@ export default function Drive() {
     write(WORLD, w);
   };
   // The career world's drivers stand in for the series' listed ones while its seasons are on.
-  for (const s of ["amateur", "intermediate", "pro"] as const) setRoster(s, null);
-  if (inCareer && career?.world && world) setRoster(career.series, lineupOf(world).drivers);
+  for (const s of ["amateur", "intermediate", "pro"] as const) {
+    setRoster(s, null);
+    setCars(s, null);
+  }
+  if (inCareer && career?.world && world) {
+    setRoster(career.series, lineupOf(world).drivers);
+    setCars(career.series, world.cars[career.series as Series]);
+  }
   const [newWorld, setNewWorld] = useState(false);
   const [worldTeam, setWorldTeam] = useState(0);
   const [abandoning, setAbandoning] = useState(false);
@@ -2213,6 +2220,7 @@ export default function Drive() {
     const done = finishYear(world, {
       series: career.series as Series,
       points,
+      order: rows.map((r) => ids[r.k]!),
       wins: you.places[0],
       podiums: you.places[0]! + you.places[1]! + you.places[2]!,
     }).world;
