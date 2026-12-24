@@ -20,6 +20,10 @@ const LUCK = 8;
 const DNF = 0.07;
 // A team keeps its driver over an equal one by this much.
 const LOYAL = 7;
+// A team re-signs its expiring driver unless he's this far below the series' average worth, or he
+// walks (the odds of that).
+const STAY_BELOW = 0;
+const WALK = 0.1;
 // Where age starts to take a rating, and where a driver may retire: the odds grow each year over.
 const PRIME = 35;
 const RETIRE_AT = 37;
@@ -381,6 +385,15 @@ function market(w: World, rand: () => number) {
       .filter((p) => p.until <= w.year)
       .map((p) => p.id),
   );
+  // First each team re-signs its own expiring drivers who are still up to it, bar the odd one who
+  // walks: most stay put, as in life. The market below fills what's left.
+  for (const p of live(w)) {
+    if (!free.has(p.id) || p.player || p.age > AGE_MAX[p.series]) continue;
+    if (value(p) < avgPace(w, p.series) - STAY_BELOW || rand() < WALK) continue;
+    p.until = w.year + yearsFor(w, p);
+    free.delete(p.id);
+    done.push({ s: p.series, t: p.team, id: p.id, score: scoreFor(p, p.series, p.team) });
+  }
   for (const s of [...SERIES].reverse()) {
     const teams = LEVELS[s].teams.map((_, t) => t).sort((a, b) => w.cars[s][b]! - w.cars[s][a]!);
     for (const t of teams)

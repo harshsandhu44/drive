@@ -227,3 +227,24 @@ const grid = (w: World, at: string) => {
   );
 }
 console.log("world: ok");
+
+// Most drivers stay with their team when their contract ends: of those up for renewal, about four
+// in five stay, so a teammate is usually still beside you next year.
+{
+  let up = 0;
+  let stayed = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const w0 = finish(create(seed, "intermediate", (seed % 8) + 1)).world;
+    const w = next(w0, offers(w0)[0] ?? "retire");
+    for (const p of w0.pilots.filter(
+      (p) => !p.player && p.retired === undefined && p.until <= w0.year,
+    )) {
+      const q = w.pilots.find((x) => x.id === p.id)!;
+      if (q.retired !== undefined || q.series !== p.series) continue;
+      up++;
+      if (q.team === p.team) stayed++;
+    }
+  }
+  console.log(`Renewals: ${stayed} of ${up} stayed with their team`);
+  assert.ok(stayed / up > 0.7, "most drivers re-sign with their team");
+}
