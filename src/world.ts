@@ -52,9 +52,26 @@ export type World = {
   // Each team's car, 0 to 1, by series and roster team.
   cars: Record<Series, number[]>;
   history: { year: number; series: Series; champion: number }[];
+  // Your seasons: where you drove, your place and points, and your wins and podiums.
+  log: Season[];
+};
+export type Season = {
+  year: number;
+  series: Series;
+  team: number;
+  rank: number;
+  points: number;
+  wins: number;
+  podiums: number;
 };
 export type Offer = { series: Series; team: number; years: number; kind: "extension" | "new" };
-export type Played = { series: Series; points: Record<number, number> };
+export type Played = {
+  series: Series;
+  points: Record<number, number>;
+  // Your wins and podiums, which the fast seasons don't keep.
+  wins?: number;
+  podiums?: number;
+};
 
 const rngOf = (seed: number) => {
   let s = seed >>> 0;
@@ -180,7 +197,15 @@ const yearsFor = (w: World, p: Pilot) => {
 // dealt from the seed.
 export function create(seed: number, series: Series, team: number, year = 2026): World {
   const rand = rngOf(seed);
-  const w: World = { year, seed, nextId: 0, pilots: [], cars: {} as World["cars"], history: [] };
+  const w: World = {
+    year,
+    seed,
+    nextId: 0,
+    pilots: [],
+    cars: {} as World["cars"],
+    history: [],
+    log: [],
+  };
   const newFace = {} as Record<Series, number>;
   for (const s of SERIES) {
     const lv = LEVELS[s];
@@ -295,6 +320,18 @@ export function finish(w0: World, played?: Played) {
     });
     w.pilots.find((p) => p.id === rows[0]!.id)!.titles++;
     w.history.push({ year: w.year, series: s, champion: rows[0]!.id });
+  }
+  const me = playerOf(w);
+  if (me && me.retired === undefined) {
+    (w.log ??= []).push({
+      year: w.year,
+      series: me.series,
+      team: me.team,
+      rank: me.last!.rank,
+      points: tables[me.series].find((r) => r.id === me.id)!.points,
+      wins: played?.wins ?? 0,
+      podiums: played?.podiums ?? 0,
+    });
   }
   for (const p of live(w)) {
     // Your own rating follows how you did, towards the rating of whoever finished where you did.
@@ -452,4 +489,20 @@ export function lineupOf(w: World) {
         },
   );
   return { series: s, drivers, seats: [...seats, me.team], ids };
+}
+
+// Your career in numbers, for its end: seasons, titles, wins, podiums, best finish, and the series
+// and the teams you drove for.
+export function summary(w: World) {
+  const me = playerOf(w)!;
+  const sum = (k: "wins" | "podiums") => w.log.reduce((n, r) => n + r[k], 0);
+  return {
+    seasons: w.log.length,
+    titles: w.history.filter((h) => h.champion === me.id).length,
+    wins: sum("wins"),
+    podiums: sum("podiums"),
+    best: Math.min(...w.log.map((r) => r.rank)),
+    age: me.age,
+    log: w.log,
+  };
 }

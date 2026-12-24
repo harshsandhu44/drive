@@ -2,7 +2,17 @@
 // Run: node src/world.check.ts
 import assert from "node:assert/strict";
 import { LEVELS } from "./race.ts";
-import { SERIES, create, lineupOf, finish, next, offers, playerOf, type World } from "./world.ts";
+import {
+  SERIES,
+  create,
+  lineupOf,
+  summary,
+  finish,
+  next,
+  offers,
+  playerOf,
+  type World,
+} from "./world.ts";
 
 const live = (w: World) => w.pilots.filter((p) => p.retired === undefined);
 // Every team has its two drivers, in every series, and nobody's older than the series allows.
@@ -51,6 +61,10 @@ const grid = (w: World, at: string) => {
     }
   }
   for (const h of w.history.filter((h) => h.series === "pro")) stats.f1Champs.add(h.champion);
+  assert.equal(w.log.length, stats.years, "a season logged each year");
+  const sm = summary(w);
+  assert.equal(sm.seasons, w.log.length);
+  assert.ok(sm.best >= 1 && sm.best <= 22, "your best finish is a place on the grid");
   console.log(
     `World: ${stats.years} years, ${stats.retired} retired, ${stats.up} up, ${stats.down} down, ${stats.moved} changed team, ${stats.f1Champs.size} F1 champions`,
   );
@@ -83,10 +97,21 @@ const grid = (w: World, at: string) => {
 
 // A year repeats from the same seed; your retirement ends it.
 {
-  const a = next(finish(create(5, "pro", 1)).world, "retire");
-  const b = next(finish(create(5, "pro", 1)).world, "retire");
+  const a = next(
+    finish(create(5, "pro", 1), { series: "pro", points: {}, wins: 3, podiums: 5 }).world,
+    "retire",
+  );
+  const b = next(
+    finish(create(5, "pro", 1), { series: "pro", points: {}, wins: 3, podiums: 5 }).world,
+    "retire",
+  );
   assert.deepEqual(a, b, "a year repeats");
   assert.notEqual(playerOf(a)!.retired, undefined, "retiring ends your career");
+  assert.deepEqual(
+    [summary(a).wins, summary(a).podiums, summary(a).seasons],
+    [3, 5, 1],
+    "and keeps its record",
+  );
   assert.deepEqual(offers(a), [], "with no offers once you've retired");
 }
 // The lineup for the race engine: you in car 0, your team's other driver beside you, every pilot

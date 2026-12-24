@@ -121,6 +121,7 @@ import {
   next as nextYear,
   offers as offersOf,
   playerOf,
+  summary,
   type Offer,
   type Series,
   type World,
@@ -2206,8 +2207,15 @@ export default function Drive() {
       return null;
     const { ids } = lineupOf(world);
     const points: Record<number, number> = {};
-    for (const r of standings(career.rounds, sprints(career)).drivers) points[ids[r.k]!] = r.points;
-    const done = finishYear(world, { series: career.series as Series, points }).world;
+    const rows = standings(career.rounds, sprints(career)).drivers;
+    for (const r of rows) points[ids[r.k]!] = r.points;
+    const you = rows.find((r) => r.k === 0)!;
+    const done = finishYear(world, {
+      series: career.series as Series,
+      points,
+      wins: you.places[0],
+      podiums: you.places[0]! + you.places[1]! + you.places[2]!,
+    }).world;
     return { world: done, offers: offersOf(done) };
   }, [career, world]);
   // A world season for `w`: its series and the lineup it gives, at the distance and qualifying
@@ -2236,6 +2244,7 @@ export default function Drive() {
     if (playerOf(w)!.retired !== undefined) return saveCareer(null);
     startSeason(w, career);
   };
+  const careerSummary = world && playerOf(world)?.retired !== undefined ? summary(world) : null;
   const seasonOf = (c: Career) => (
     <Season
       series={c.series}
@@ -2321,8 +2330,35 @@ export default function Drive() {
       <>
         <p className="disp text-xl">Retired</p>
         <p className={`${label} mt-1`}>
-          {playerOf(world)!.age} years old, after {playerOf(world)!.retired! - 2025} seasons.
+          At {careerSummary!.age}, after {careerSummary!.seasons}{" "}
+          {careerSummary!.seasons === 1 ? "season" : "seasons"}: {careerSummary!.titles}{" "}
+          {careerSummary!.titles === 1 ? "title" : "titles"}, {careerSummary!.wins} wins,{" "}
+          {careerSummary!.podiums} podiums, best finish P{careerSummary!.best}.
         </p>
+        <table className="mt-3 w-full text-left text-sm tabular-nums">
+          <thead className={label}>
+            <tr>
+              <th>Year</th>
+              <th>Series</th>
+              <th>Team</th>
+              <th>Pos</th>
+              <th>Pts</th>
+              <th>Wins</th>
+            </tr>
+          </thead>
+          <tbody>
+            {careerSummary!.log.map((r) => (
+              <tr key={r.year}>
+                <td>{r.year}</td>
+                <td>{LEVELS[r.series].series}</td>
+                <td>{LEVELS[r.series].teams[r.team]}</td>
+                <td>P{r.rank}</td>
+                <td>{r.points}</td>
+                <td>{r.wins}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <button
           type="button"
           autoFocus
