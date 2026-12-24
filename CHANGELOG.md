@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/harshsandhu44/drive/compare/v1.17.0...v1.18.0) (2026-12-24)
+
+
+### Features
+
+* **drive:** full-screen main menu that loads the race on continue ([6728d05](https://github.com/harshsandhu44/drive/commit/6728d0596cc2d4f5847697b6837c086b0c274cb0))
+
 ## [1.17.0](https://github.com/harshsandhu44/drive/compare/v1.16.0...v1.17.0) (2026-12-24)
 
 
