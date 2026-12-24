@@ -51,6 +51,8 @@ import {
   toggleTeam,
   CAP,
   choosePlan,
+  editSlot,
+  evalPlan,
   fitNext,
   reply,
   deployKw,
@@ -2327,6 +2329,42 @@ for (const [name, h, side] of [
   const dist = me.dist;
   for (let t = 0; t < 60; t += DT) tick(race, still, DT);
   assert.ok(me.dist > dist + 1000, `recovered from ${name}: ${(me.dist - dist).toFixed(0)} m on`);
+}
+
+// Your own plan: checked for what a race allows, then kept to the letter, the team driving or not.
+{
+  const laps = 10;
+  const ev = (tyres: Tyre[], at: number[]) => evalPlan(laps, monza, null, { tyres, at });
+  const why = (tyres: Tyre[], at: number[]) => {
+    const r = ev(tyres, at);
+    return "why" in r ? r.why : "ok";
+  };
+  assert.equal(why(["medium", "medium"], [5]), "Run two different compounds");
+  assert.equal(why(["soft", "hard"], [1]), "A stint's two laps at least");
+  assert.equal(
+    why(["soft", "hard", "soft", "hard", "soft"], [2, 4, 6, 8]),
+    "Three stops at the most",
+  );
+  assert.equal(why(["medium", "hard"], [4]), "ok");
+  const race = newRace(monza, GRID, seeded(5), "medium", "pro", laps);
+  race.auto = true;
+  const me = race.racers[0]!;
+  assert.equal(editSlot(race, 0, { tyres: ["medium", "hard"], at: [3] }), null);
+  assert.ok(
+    editSlot(race, 0, { tyres: ["medium", "medium"], at: [3] }),
+    "an illegal plan's refused",
+  );
+  choosePlan(race, 0);
+  assert.ok(me.custom && me.slot === 0, "your plan's the one in force");
+  let stoppedAt = -1;
+  for (let f = 0; f < 600 / DT && me.finish === null; f++) {
+    tick(race, still, DT);
+    if (stoppedAt < 0 && me.pit) stoppedAt = me.laps;
+    if (me.stints.length === 1) assert.deepEqual(me.stops, [3], "the wall doesn't move your stop");
+  }
+  assert.equal(stoppedAt, 2, `it stops where you said (counter ${stoppedAt})`);
+  assert.deepEqual(me.stints, ["medium", "hard"], "on the set you chose");
+  assert.equal(me.stops.length, 0, "and no other stop is added");
 }
 
 console.log("race: ok");

@@ -716,7 +716,37 @@ const aiWing = (track: Track, lv: Level, id: number) => {
 // 25 laps a stop is only weighed every few laps (and at the first chance, and where one's already
 // planned), so a long race's search stays the size of a 25-lap one.
 const IN_HAND = 0.05;
-export type Plan = { at: number[]; tyres: Tyre[]; cost: number };
+// `n` laps on a set at `life` from lap `start`, in fresh-medium laps (see walkPlans), or Infinity if
+// the set wouldn't last.
+const runCost = (
+  track: Track,
+  laps: number,
+  water: number[] | null,
+  t: Tyre,
+  life: number,
+  n: number,
+  start = 0,
+) => {
+  const { GRIP_POWER } = track;
+  const per = lapWear(t, laps, track);
+  if (!water && n && life - per * n < IN_HAND) return Infinity;
+  let sum = 0;
+  let left = life;
+  for (let k = 0; k < n; k++) {
+    const w = water?.[start + k] ?? 0;
+    const lost = water ? per * waterWear(t, w) : per;
+    if (water && left - lost < IN_HAND) return Infinity;
+    const mid = water ? left - lost / 2 : life - per * (k + 0.5);
+    const g = grip(Math.max(0, mid), t) * (water ? expectedShare(t, w) : 1);
+    sum += g ** -GRIP_POWER;
+    left -= lost;
+  }
+  return sum;
+};
+export type Plan = { at: number[]; tyres: Tyre[]; cost: number; custom?: true };
+// A plan you wrote: the compound of each stint, and the lap each stop's at the end of.
+export type Custom = { tyres: Tyre[]; at: number[] };
+export type Stint = { tyre: Tyre; from: number; to: number; life: [start: number, end: number] };
 type Now = {
   from: number;
   first: number;
@@ -738,23 +768,9 @@ function walkPlans(
   visit: (p: Plan) => void,
   water: number[] | null = null,
 ) {
-  const { GRIP_POWER, STOP_LAPS } = track;
-  const run = (t: Tyre, life: number, n: number, start = 0) => {
-    const per = lapWear(t, laps, track);
-    if (!water && n && life - per * n < IN_HAND) return Infinity;
-    let sum = 0;
-    let left = life;
-    for (let k = 0; k < n; k++) {
-      const w = water?.[start + k] ?? 0;
-      const lost = water ? per * waterWear(t, w) : per;
-      if (water && left - lost < IN_HAND) return Infinity;
-      const mid = water ? left - lost / 2 : life - per * (k + 0.5);
-      const g = grip(Math.max(0, mid), t) * (water ? expectedShare(t, w) : 1);
-      sum += g ** -GRIP_POWER;
-      left -= lost;
-    }
-    return sum;
-  };
+  const { STOP_LAPS } = track;
+  const run = (t: Tyre, life: number, n: number, start = 0) =>
+    runCost(track, laps, water, t, life, n, start);
   const pool = water ? [...COMPOUNDS, "inter" as const, "wet" as const] : COMPOUNDS;
   // A new set's cost for n laps from lap `start`: one table when every lap's the same, and in the
   // wet one per start lap, made as they're asked for.
@@ -806,6 +822,51 @@ export function strategies(laps: number, track: Track, water: number[] | null = 
 // The team's plan for a race started on `tyre`.
 export const teamPlan = (laps: number, track: Track, tyre: Tyre, water: number[] | null = null) =>
   strategies(laps, track, water).find((p) => p.tyres[0] === tyre)!;
+// Whether `c` can be run from here (`now`, or the grid with null) and what it costs: the plan and
+// each stint's tyre life for the chart, or why not. A stint is at least two laps, a stop's at the end
+// of a lap from the first chance, three stops at the most, a race runs two compounds (see legalSets)
+// and no set is run past its life.
+// ponytail: the same estimate the strategist uses, with the team's read of the water; the chart's
+// tyre life is the dry wear.
+export function evalPlan(
+  laps: number,
+  track: Track,
+  now: Now | null,
+  c: Custom,
+  water: number[] | null = null,
+): { plan: Plan; stints: Stint[] } | { why: string } {
+  const { at, tyres } = c;
+  const from = now?.from ?? 0;
+  const first = now?.first ?? 1;
+  if (tyres.length !== at.length + 1) return { why: "A stint for each stop and one more" };
+  if (at.length > 3) return { why: "Three stops at the most" };
+  if (now && tyres[0] !== now.tyre) return { why: "The first stint's the set you're on" };
+  const ends = [...at, laps];
+  for (let k = 0; k < ends.length; k++) {
+    const len = ends[k]! - (k ? at[k - 1]! : from);
+    // (The stint you're on, part run, can end as soon as the first chance.)
+    if (len < (now && !k ? 1 : 2)) return { why: "A stint's two laps at least" };
+  }
+  if (at.length && at[0]! < first) return { why: `The first stop is lap ${first} at the earliest` };
+  if (!sprint(laps) && !legalSets([...(now?.used ?? []), ...tyres])) {
+    return { why: "Run two different compounds" };
+  }
+  let cost = 0;
+  const stints: Stint[] = [];
+  for (let k = 0; k < tyres.length; k++) {
+    const t = tyres[k]!;
+    const start = k ? at[k - 1]! : from;
+    const n = ends[k]! - start;
+    const life = k || !now ? 1 : now.life;
+    const part = runCost(track, laps, water, t, life, n, start);
+    if (part === Infinity) return { why: `${TYRES[t].name} won't last ${n} laps` };
+    const cheap = now && k === 1 && at[0] === now.first ? now.cheap : 1;
+    cost += part + (k ? track.STOP_LAPS * cheap : 0);
+    const per = lapWear(t, laps, track);
+    stints.push({ tyre: t, from: start, to: ends[k]!, life: [life, life - per * n] });
+  }
+  return { plan: { at, tyres, cost, custom: true }, stints };
+}
 // How far a level's strategists misread a far-off cell, as a share of it (weather.ts forecast).
 const MISREAD: Record<Level, number> = {
   amateur: 0.9,
@@ -1033,6 +1094,11 @@ export type Racer = {
   // the lap you've said stay out until, and the lap you've asked to box on; and the stop lap the
   // radio's last told you about.
   options: Plan[];
+  // Your three plans' edits (null: the engineer's), and the one in force when you've picked it: the
+  // wall keeps to it to the letter (see lockPlan).
+  slots: (Custom | null)[];
+  slot: number;
+  custom: Custom | null;
   choice: Tyre[] | null;
   // The set you've picked for your next stop, over any the team has out.
   own: Tyre | null;
@@ -1280,6 +1346,9 @@ export function newRace(
       boxCall: false,
       stay: false,
       options: [],
+      slots: [null, null, null],
+      slot: -1,
+      custom: null,
       choice: null,
       own: null,
       offer: null,
@@ -2695,6 +2764,7 @@ const nowOf = (race: Race, r: Racer, first: number, cheap: number) => ({
 // chance.
 function replan(race: Race, r: Racer, cheap = 1) {
   const first = Math.max(firstChance(race, r), r.hold + 1);
+  if (!r.id && r.custom && !race.neutral && lockPlan(race, r)) return r.stops.includes(first);
   const water = teamWater(race, r.id >> 1, r.laps);
   const k = r.stops.findIndex((n) => n >= first);
   const mine = (k < 0 ? [] : r.stops.slice(k)).join();
@@ -2720,6 +2790,35 @@ function replan(race: Race, r: Racer, cheap = 1) {
     [r.stops, r.plan] = [pick.at, pick.tyres];
   return r.stops.includes(first);
 }
+// Your own plan, kept to the letter: what's left of it from here, as the stops made so far (by
+// whoever made them) count off. The wall doesn't re-plan it, offer another or call you in; it
+// lets go only when the plan can't be run any more (a set past its life, a stop's window gone).
+function lockPlan(race: Race, r: Racer) {
+  const c = r.custom!;
+  const made = r.stints.length - 1;
+  const at = c.at.slice(made);
+  const gone = at.filter((n) => n <= r.laps).length;
+  const rest: Custom = {
+    at: at.slice(gone),
+    tyres: [r.tyre, ...c.tyres.slice(made + 1 + gone)],
+  };
+  // A stop you've planned stays where it is, even this lap's, in the last metres before the pit entry.
+  const first = Math.max(firstChance(race, r), r.hold + 1);
+  const res = evalPlan(
+    race.laps,
+    race.track,
+    nowOf(race, r, rest.at.length ? Math.min(first, rest.at[0]!) : first, 1),
+    rest,
+    teamWater(race, 0, r.laps),
+  );
+  if ("why" in res) {
+    [r.custom, r.slot, r.choice] = [null, -1, null];
+    radio(race, pick(LINES.planGone), false, true);
+    return false;
+  }
+  [r.stops, r.plan, r.choice, r.offer] = [rest.at, rest.tyres, rest.tyres, null];
+  return true;
+}
 // The cheapest plan of each shape (the compounds it runs, in order).
 const keepShape = (shapes: Map<string, Plan>, p: Plan) => {
   const key = p.tyres.join();
@@ -2728,11 +2827,23 @@ const keepShape = (shapes: Map<string, Plan>, p: Plan) => {
 };
 // Plans A, B and C: the three cheapest shapes, the chosen one among them.
 const PLANS = "ABC";
-const listPlans = (r: Racer, shapes: Map<string, Plan>) => {
+// Your edit of plan `k`, as the race stands, or null with none or when it can't be run any more.
+const slotPlan = (race: Race, r: Racer, k: number) => {
+  const c = r.slots[k];
+  const res = c && evalFor(race, c);
+  return res && "plan" in res ? res.plan : null;
+};
+// Whether `c` can be run as the race stands, and what it comes to (see evalPlan).
+export function evalFor(race: Race, c: Custom) {
+  const r = race.racers.find((r) => r.id === 0)!;
+  const now = race.t ? nowOf(race, r, firstChance(race, r), 1) : null;
+  return evalPlan(race.laps, race.track, now, c, teamWater(race, 0, r.laps));
+}
+const listPlans = (race: Race, r: Racer, shapes: Map<string, Plan>) => {
   const top = [...shapes.values()].sort((a, b) => a.cost - b.cost).slice(0, PLANS.length);
   const mine = r.choice && shapes.get(r.choice.join());
   if (mine && !top.includes(mine)) top[top.length - 1] = mine;
-  return top;
+  return top.map((p, k) => slotPlan(race, r, k) ?? p);
 };
 export const planName = (k: number) => PLANS[k]!;
 // Seconds plan `p` gives away to the best of your options.
@@ -2744,7 +2855,7 @@ const SWITCH = 0.08;
 // Which plan your car runs: the one you chose while it's close to the best, else the team asks
 // (or, driving for you, switches).
 function weigh(race: Race, r: Racer, shapes: Map<string, Plan>, best: Plan) {
-  r.options = listPlans(r, shapes);
+  r.options = listPlans(race, r, shapes);
   const mine = r.choice && shapes.get(r.choice.join());
   if (!r.choice) return best;
   if (mine && mine.cost - best.cost <= SWITCH) {
@@ -2777,11 +2888,17 @@ export function planOptions(race: Race) {
     },
     teamWater(race, 0, r.laps),
   );
-  r.options = listPlans(r, shapes);
+  r.options = listPlans(race, r, shapes);
   return r.options;
 }
 // The plans the grid screen offers on `tyre`: what planOptions will give once you're lined up.
-export function gridPlans(laps: number, track: Track, tyre: Tyre, water: number[] | null = null) {
+export function gridPlans(
+  laps: number,
+  track: Track,
+  tyre: Tyre,
+  water: number[] | null = null,
+  slots: (Custom | null)[] = [],
+) {
   const shapes = new Map<string, Plan>();
   walkPlans(
     laps,
@@ -2792,7 +2909,33 @@ export function gridPlans(laps: number, track: Track, tyre: Tyre, water: number[
     },
     water,
   );
-  return [...shapes.values()].sort((a, b) => a.cost - b.cost).slice(0, PLANS.length);
+  return [...shapes.values()]
+    .sort((a, b) => a.cost - b.cost)
+    .slice(0, PLANS.length)
+    .map((p, k) => {
+      const c = slots[k];
+      const res = c && evalPlan(laps, track, null, c, water);
+      return res && "plan" in res ? res.plan : p;
+    });
+}
+// A plan's projected race time in ms, from its cost and a lap's.
+export const planTime = (race: Pick<Race, "fastest" | "track">, p: Plan) => p.cost * lapMs(race);
+// Writing plan `k` (null: back to the engineer's) while racing, or on the grid: returns why it can't
+// be, or null. If it's the plan you're on, you're on the new one.
+export function editSlot(race: Race, k: number, c: Custom | null) {
+  const r = race.racers.find((r) => r.id === 0);
+  if (!r || r.out || r.finish !== null) return "Your car's out";
+  if (c) {
+    const res = evalFor(race, c);
+    if ("why" in res) return res.why;
+  }
+  r.slots[k] = c;
+  planOptions(race);
+  if (r.slot === k) {
+    if (c) choosePlan(race, k);
+    else [r.slot, r.custom] = [-1, null];
+  }
+  return null;
 }
 // Choosing plan k of your options (or taking the one suggested).
 export function choosePlan(race: Race, k: number) {
@@ -2801,6 +2944,7 @@ export function choosePlan(race: Race, k: number) {
   if (!r || !p || r.pit || r.out || r.finish !== null) return;
   [r.choice, r.offer, r.stops, r.plan, r.hold, r.asked] = [p.tyres, null, p.at, p.tyres, 0, 0];
   [r.boxCall, r.fit, r.own] = [false, null, null];
+  [r.slot, r.custom] = p.custom ? [k, r.slots[k] ?? null] : [-1, null];
   radio(race, pick(LINES.planned(planName(k))), false, true);
   if (race.t && p.at.includes(firstChance(race, r))) boxCall(race, r, pick(LINES.box));
 }
@@ -2813,6 +2957,7 @@ export const fitNext = (r: Racer, t: Tyre) => {
 export function reply(race: Race, say: "tyres" | "box" | "stay") {
   const r = race.racers.find((r) => r.id === 0);
   if (!r || r.pit || r.out || r.finish !== null || race.session || !race.t) return;
+  [r.slot, r.custom] = [-1, null];
   if (say === "stay") {
     [r.hold, r.asked, r.boxCall, r.box, r.fit] = [firstChance(race, r), 0, false, false, r.own];
     [r.choice, r.offer, r.stay, r.told] = [null, null, !!race.auto, 0];

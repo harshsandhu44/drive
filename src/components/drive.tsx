@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assist, guide, type Line } from "@/assist";
-import { Plans, type View, viewOf, Wheel, type WheelHandle } from "@/components/wheel";
+import { type View, viewOf, Wheel, type WheelHandle } from "@/components/wheel";
 import { deltaTimer } from "@/delta";
 import { createAudio, MIX, rpm, type Audio, type Mix } from "@/audio";
 import {
@@ -31,7 +31,6 @@ import {
   choosePlan,
   fitNext,
   gridPlans,
-  planName,
   planOptions,
   reply,
   CORNERS,
@@ -100,6 +99,11 @@ import {
   LOW_T,
   setCars,
   setRoster,
+  editSlot,
+  evalFor,
+  evalPlan,
+  planTime,
+  type Custom,
 } from "@/race";
 import {
   bestKind,
@@ -114,6 +118,7 @@ import {
 import { KERB_R, TOP, fmt, gear } from "@/track";
 import { CALENDAR, FIRST_CALENDAR, TRACKS, getTrack } from "@/tracks";
 import { Season, TitleScenarios } from "@/components/season";
+import { Strategy } from "@/components/strategy";
 import { champion, decidable } from "@/season";
 import {
   create as createWorld,
@@ -824,6 +829,12 @@ export default function Drive() {
   const go = useRef<(t: Tyre) => void>(() => {});
   // The plan picked on the grid screen, by its compounds.
   const [gridPlan, setGridPlan] = useState("");
+  // Your edits of the three plans on the grid screen, and which of them you've picked (-1: an
+  // engineer's), for the race.
+  const [gridSlots, setGridSlots] = useState<(Custom | null)[]>([null, null, null]);
+  const [gridSlot, setGridSlot] = useState(-1);
+  const gridSlotsRef = useRef(gridSlots);
+  const gridSlotRef = useRef(-1);
   const gridPlanRef = useRef("");
   const qualify = useRef<() => void>(() => {});
   const [full, setFull] = useState(() => careerNow()?.full ?? read(QUALI, false));
@@ -1462,7 +1473,13 @@ export default function Drive() {
       [me.wing, me.nextWing] = [wingRef.current, wingRef.current];
       me.choice = null;
       if (race.laps > 1) {
-        const k = planOptions(race).findIndex((p) => p.tyres.join() === gridPlanRef.current);
+        me.slots = gridSlotsRef.current.slice();
+        const custom = gridSlotRef.current;
+        const options = planOptions(race);
+        const k =
+          custom >= 0 && options[custom]?.custom && options[custom].tyres[0] === t
+            ? custom
+            : options.findIndex((p) => p.tyres.join() === gridPlanRef.current);
         // Plan A shows as picked until you click another, so it's yours too: kept to, and the
         // team asks before leaving it.
         choosePlan(race, Math.max(0, k));
@@ -2742,14 +2759,35 @@ export default function Drive() {
             <div className="grid gap-4 border-t border-paper/15 pt-3 md:grid-cols-2">
               <div className="flex flex-col gap-1">
                 <p className={label}>Strategy</p>
-                <Plans
-                  view={wall}
+                <Strategy
+                  plans={wall.plans.map((p) => ({ ...p, custom: p.custom || undefined }))}
+                  on={wall.on}
+                  laps={wall.laps}
+                  from={wall.from}
+                  time={(p) => {
+                    const race = raceNow.current();
+                    return race ? planTime(race, p) : 0;
+                  }}
+                  evaluate={(c) => {
+                    const race = raceNow.current();
+                    return race ? evalFor(race, c) : { why: "The race isn't running" };
+                  }}
+                  tyres={tyres}
+                  fixed={wall.live ? wall.tyre : null}
                   pick={(k) => {
                     const race = raceNow.current();
                     if (!race) return;
                     choosePlan(race, k);
                     setWall({ ...viewOf(race), log: race.log.slice(-8).reverse() });
                     wheel.current?.update(race);
+                  }}
+                  edit={(k, c) => {
+                    const race = raceNow.current();
+                    if (!race) return "The race isn't running";
+                    const why = editSlot(race, k, c);
+                    setWall({ ...viewOf(race), log: race.log.slice(-8).reverse() });
+                    wheel.current?.update(race);
+                    return why;
                   }}
                 />
                 <p className="text-xs text-soft">
@@ -3619,41 +3657,47 @@ export default function Drive() {
                     <span className="text-paper">{wingText(wing)}</span>
                   </p>
                   {laps > 1 && (
-                    <div
-                      role="radiogroup"
-                      aria-label="Race plan"
-                      className="mt-2 flex flex-col gap-1"
-                    >
-                      <p className={label}>Race plan</p>
-                      {gridPlans(laps, built, tyre, gridRain).map((p, i, all) => (
-                        <button
-                          key={p.tyres.join()}
-                          type="button"
-                          role="radio"
-                          aria-checked={
-                            all.some((o) => o.tyres.join() === gridPlan)
-                              ? gridPlan === p.tyres.join()
-                              : i === 0
+                    <div className="mt-2">
+                      <p className={`${label} mb-1`}>Race strategy</p>
+                      <Strategy
+                        plans={gridPlans(laps, built, tyre, gridRain, gridSlots)}
+                        on={
+                          gridSlot >= 0
+                            ? gridSlot
+                            : Math.max(
+                                0,
+                                gridPlans(laps, built, tyre, gridRain, gridSlots).findIndex(
+                                  (p) => p.tyres.join() === gridPlan,
+                                ),
+                              )
+                        }
+                        laps={laps}
+                        from={0}
+                        time={(p) => planTime({ fastest: null, track: built }, p)}
+                        evaluate={(c) => evalPlan(laps, built, null, c, gridRain)}
+                        tyres={tyres}
+                        fixed={null}
+                        pick={(k) => {
+                          const p = gridPlans(laps, built, tyre, gridRain, gridSlots)[k]!;
+                          const slot = p.custom ? k : -1;
+                          setGridSlot(slot);
+                          gridSlotRef.current = slot;
+                          setGridPlan(p.tyres.join());
+                          gridPlanRef.current = p.tyres.join();
+                          if (p.custom) setTyre(p.tyres[0]!);
+                        }}
+                        edit={(k, c) => {
+                          const next = gridSlots.map((o, i) => (i === k ? c : o));
+                          setGridSlots(next);
+                          gridSlotsRef.current = next;
+                          if (c && gridSlot === k) setTyre(c.tyres[0]!);
+                          if (!c && gridSlot === k) {
+                            setGridSlot(-1);
+                            gridSlotRef.current = -1;
                           }
-                          onClick={() => {
-                            setGridPlan(p.tyres.join());
-                            gridPlanRef.current = p.tyres.join();
-                          }}
-                          className="flex min-h-9 items-center justify-between gap-2 rounded-sm px-2 text-left text-sm ring-1 ring-paper/20 aria-checked:bg-lamp aria-checked:ring-accent"
-                        >
-                          <span className="flex gap-2">
-                            <span className="text-soft">{planName(i)}</span>
-                            {p.tyres.map((t, k) => (
-                              <span key={k} className={`font-semibold ${TYRE_INK[t]}`}>
-                                {letter(t)}
-                              </span>
-                            ))}
-                          </span>
-                          <span className="text-xs text-soft tabular-nums">
-                            {p.at.length ? `box lap ${p.at.join(", ")}` : "no stop"}
-                          </span>
-                        </button>
-                      ))}
+                          return null;
+                        }}
+                      />
                     </div>
                   )}
                   {shownWeather && (

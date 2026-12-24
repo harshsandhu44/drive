@@ -6,25 +6,46 @@ export const PAGES = ["Strategy", "Power", "Tyres", "Radio"] as const;
 export type WheelHandle = { update(race: Race): void; next(): void };
 
 // What the Strategy and Radio pages show, rebuilt from the race and only re-rendered on a change.
-type Plan = { tyres: Tyre[]; at: number[]; loss: number };
+type Plan = { tyres: Tyre[]; at: number[]; loss: number; cost: number; custom: boolean };
 export type View = {
   plans: Plan[];
+  // The race's laps, the laps you've done and the set you're on.
+  laps: number;
+  from: number;
+  live: boolean;
+  tyre: Tyre;
   on: number;
   offer: number;
   stop: number | null;
   log: { lap: number; text: string }[];
 };
-const EMPTY: View = { plans: [], on: -1, offer: -1, stop: null, log: [] };
+const EMPTY: View = {
+  plans: [],
+  laps: 0,
+  from: 0,
+  live: false,
+  tyre: "medium",
+  on: -1,
+  offer: -1,
+  stop: null,
+  log: [],
+};
 
 const same = (a: Tyre[], b: Tyre[] | undefined) => a.join() === b?.join();
 export const viewOf = (race: Race): View => {
   const me = race.racers.find((r) => r.id === 0)!;
   const { options } = me;
   return {
+    laps: race.laps,
+    from: race.t ? me.laps : 0,
+    live: race.t > 0,
+    tyre: me.tyre,
     plans: options.map((p) => ({
       tyres: p.tyres,
       at: p.at,
       loss: Math.round(planLoss(race, p) * 10) / 10,
+      cost: p.cost,
+      custom: !!p.custom,
     })),
     // The plan you're on: your choice, else whichever the car's plan matches.
     on: options.findIndex((p) => same(p.tyres, me.choice ?? me.plan)),
@@ -48,7 +69,8 @@ export function Plans({ view, pick }: { view: View; pick: (k: number) => void })
       className={`${key} flex items-center justify-between gap-2 text-left ${view.offer === i ? "ring-slow motion-safe:animate-pulse" : ""}`}
     >
       <span>
-        {planName(i)} · {p.tyres.map((t) => TYRES[t].name[0]).join(" → ")}
+        {planName(i)}
+        {p.custom ? " ✎" : ""} · {p.tyres.map((t) => TYRES[t].name[0]).join(" → ")}
       </span>
       <span className="tabular-nums opacity-70">
         {p.at.length ? `L${p.at.join(", L")}` : "No stop"}
