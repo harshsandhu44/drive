@@ -2,7 +2,7 @@
 // year's turn: the other series' seasons run fast from ratings, drivers age, retire, step up or
 // down a series and change team, as teams offer, extend or drop them on how they did. Yours is
 // the one season you drive; its table comes in as `played`. Pure and seeded, so a year repeats.
-import { LEVELS, POINTS, TIERS } from "./race.ts";
+import { CARS, LEVELS, POINTS, TIERS } from "./race.ts";
 
 export const SERIES = ["amateur", "intermediate", "pro"] as const;
 export type Series = (typeof SERIES)[number];
@@ -408,4 +408,48 @@ export function next(w0: World, choice?: Offer | "retire"): World {
   market(w, yearRng(w));
   w.year++;
   return w;
+}
+
+// The player's series as the race engine takes it: the roster (index 0 is you), and the lineup
+// over it, each car's roster index with your team's number last (see `team` in race.ts), as well
+// as each car's pilot. Your team's pair is cars 0 and 1; BMW's drivers sit in the place it left.
+export function lineupOf(w: World) {
+  const me = playerOf(w)!;
+  const s = me.series;
+  const of = (t: number) => live(w).filter((p) => p.series === s && p.team === t && !p.player);
+  const pilots: Pilot[] = [me];
+  const seats: number[] = [];
+  const ids: number[] = [];
+  const put = (p: Pilot) => {
+    if (!p.player) pilots.push(p);
+    seats.push(p.player ? 0 : pilots.length - 1);
+    ids.push(p.id);
+  };
+  for (let pair = 0; pair < CARS / 2; pair++) {
+    const t = pair === 0 ? me.team : pair === me.team ? 0 : pair;
+    // The player's pair puts you first; the rest by rating.
+    (pair === 0 ? [me, ...of(t)] : of(t).sort((a, b) => b.pace - a.pace)).forEach(put);
+  }
+  const drivers = pilots.map((p) =>
+    p.player
+      ? {
+          code: "HAR",
+          name: "You",
+          pace: p.pace,
+          aware: p.aware,
+          titles: p.titles,
+          aggression: 50,
+          potential: 50,
+        }
+      : {
+          code: p.code,
+          name: p.name,
+          pace: Math.round(p.pace),
+          aware: Math.round(p.aware),
+          titles: p.titles,
+          aggression: p.aggression,
+          potential: p.potential,
+        },
+  );
+  return { series: s, drivers, seats: [...seats, me.team], ids };
 }

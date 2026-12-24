@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { assist, guide, type Line } from "@/assist";
 import { Plans, type View, viewOf, Wheel, type WheelHandle } from "@/components/wheel";
 import { deltaTimer } from "@/delta";
@@ -98,6 +98,7 @@ import {
   type Outlook,
   HIGH_T,
   LOW_T,
+  setRoster,
 } from "@/race";
 import {
   bestKind,
@@ -113,6 +114,17 @@ import { KERB_R, TOP, fmt, gear } from "@/track";
 import { CALENDAR, FIRST_CALENDAR, TRACKS, getTrack } from "@/tracks";
 import { Season, TitleScenarios } from "@/components/season";
 import { champion, decidable } from "@/season";
+import {
+  create as createWorld,
+  finish as finishYear,
+  lineupOf,
+  next as nextYear,
+  offers as offersOf,
+  playerOf,
+  type Offer,
+  type Series,
+  type World,
+} from "@/world";
 
 // Your record per track. v2: Monza's real-length track; the v1 keys hold bests from the old short
 // one. ponytail: the old `-sectors-v2` keys are left in storage, unread.
@@ -433,7 +445,10 @@ type Career = {
   seed?: number;
   // Who drives each car all season (see REAL; the real lineup if saved before seasons kept one).
   seats?: number[];
+  // A season of a career world (see world.ts): when it's over the contract talks follow.
+  world?: boolean;
 };
+const WORLD = "drive-world";
 // A lineup pick: everyone else dealt a seat (null for the real lineup), and your teammate, both as
 // roster indices; for each level in a single race, and for a new season.
 const SEATS = "drive-seats";
@@ -760,6 +775,16 @@ export default function Drive() {
     dist: 0,
     full: false,
   }));
+  const [world, setWorld] = useState<World | null>(() => read(WORLD, null));
+  const saveWorld = (w: World | null) => {
+    setWorld(w);
+    write(WORLD, w);
+  };
+  // The career world's drivers stand in for the series' listed ones while its seasons are on.
+  for (const s of ["amateur", "intermediate", "pro"] as const) setRoster(s, null);
+  if (inCareer && career?.world && world) setRoster(career.series, lineupOf(world).drivers);
+  const [newWorld, setNewWorld] = useState(false);
+  const [worldTeam, setWorldTeam] = useState(0);
   const [abandoning, setAbandoning] = useState(false);
   const simulate = useRef<(t: Tyre | null) => void>(() => {});
   const saveCareer = (c: Career | null) => {
@@ -2175,6 +2200,42 @@ export default function Drive() {
   const shown = status === "ready" ? "" : "opacity-0";
   // The championships, in a career.
   const champs = career && standings(career.rounds, sprints(career));
+  // The world's year turned over once a world season's done: its tables and what teams offer you.
+  const offseason = useMemo(() => {
+    if (!career?.world || !world || live(career) || playerOf(world)?.retired !== undefined)
+      return null;
+    const { ids } = lineupOf(world);
+    const points: Record<number, number> = {};
+    for (const r of standings(career.rounds, sprints(career)).drivers) points[ids[r.k]!] = r.points;
+    const done = finishYear(world, { series: career.series as Series, points }).world;
+    return { world: done, offers: offersOf(done) };
+  }, [career, world]);
+  // A world season for `w`: its series and the lineup it gives, at the distance and qualifying
+  // you've set, over the calendar.
+  const startSeason = (w: World, c: { dist: number; full: boolean }) => {
+    const { series, drivers, seats } = lineupOf(w);
+    setRoster(series, drivers);
+    const next: Career = {
+      series,
+      dist: c.dist,
+      full: c.full,
+      calendar,
+      seed: Math.floor(Math.random() * 2 ** 31),
+      seats,
+      rounds: [],
+      world: true,
+    };
+    saveCareer(next);
+    enterRound(next, trackId);
+  };
+  // The contract talks' end: sign `choice` (or retire), then the next season, or the career's end.
+  const advance = (choice?: Offer | "retire") => {
+    if (!offseason || !career) return;
+    const w = nextYear(offseason.world, choice);
+    saveWorld(w);
+    if (playerOf(w)!.retired !== undefined) return saveCareer(null);
+    startSeason(w, career);
+  };
   const seasonOf = (c: Career) => (
     <Season
       series={c.series}
@@ -2202,13 +2263,73 @@ export default function Drive() {
           . You finished P{champs!.drivers.findIndex((r) => r.k === 0) + 1}.
         </p>
         {seasonOf(career)}
+        {offseason ? (
+          <>
+            <p className="disp mt-4 text-xl">Contract talks</p>
+            <p className={`${label} mt-1`}>
+              {offseason.offers.length
+                ? "Teams that would sign you, for how you did."
+                : playerOf(offseason.world)!.until > offseason.world.year
+                  ? "You're under contract."
+                  : "No team offers you a seat: this is the end of the road."}
+            </p>
+            {offseason.offers.map((o) => (
+              <button
+                key={`${o.series}${o.team}`}
+                type="button"
+                onClick={() => advance(o)}
+                className="mt-2 min-h-11 w-full rounded-md px-3 text-left ring-1 ring-paper/40 active:scale-[.98]"
+              >
+                <span className="font-semibold">{LEVELS[o.series].teams[o.team]}</span>{" "}
+                <span className="text-soft">
+                  {LEVELS[o.series].series} · {o.years} {o.years > 1 ? "years" : "year"}
+                  {o.kind === "extension" && " · extension"}
+                </span>
+              </button>
+            ))}
+            {playerOf(offseason.world)!.until > offseason.world.year && (
+              <button
+                type="button"
+                autoFocus
+                onClick={() => advance()}
+                className="mt-4 min-h-11 w-full rounded-md bg-paper font-semibold text-ink active:scale-[.98]"
+              >
+                Next season
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => advance("retire")}
+              className="mt-2 min-h-11 w-full rounded-md px-3 ring-1 ring-paper/40 active:scale-[.98]"
+            >
+              Retire
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            autoFocus
+            onClick={() => saveCareer(null)}
+            className="mt-4 min-h-11 w-full rounded-md bg-paper font-semibold text-ink active:scale-[.98]"
+          >
+            New season
+          </button>
+        )}
+      </>
+    ) : world && playerOf(world)?.retired !== undefined ? (
+      // A world career that's ended.
+      <>
+        <p className="disp text-xl">Retired</p>
+        <p className={`${label} mt-1`}>
+          {playerOf(world)!.age} years old, after {playerOf(world)!.retired! - 2025} seasons.
+        </p>
         <button
           type="button"
           autoFocus
-          onClick={() => saveCareer(null)}
+          onClick={() => saveWorld(null)}
           className="mt-4 min-h-11 w-full rounded-md bg-paper font-semibold text-ink active:scale-[.98]"
         >
-          New season
+          New career
         </button>
       </>
     ) : (
@@ -2248,7 +2369,25 @@ export default function Drive() {
           ]}
           pick={(full) => setSetup({ ...setup, full })}
         />
-        <Lineup lv={setup.series} pick={setupPick} set={setSetupPick} />
+        <Choice
+          name="Mode"
+          value={newWorld}
+          options={[
+            [false, "One season"],
+            [true, "Career"],
+          ]}
+          pick={setNewWorld}
+        />
+        {newWorld ? (
+          <Choice
+            name="Team"
+            value={String(worldTeam)}
+            options={LEVELS[setup.series].teams.map((t, k) => [String(k), t])}
+            pick={(k) => setWorldTeam(+k)}
+          />
+        ) : (
+          <Lineup lv={setup.series} pick={setupPick} set={setSetupPick} />
+        )}
         <div className="mt-3">
           <p className={label}>Circuits</p>
           <div className="mt-1 grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-1.5">
@@ -2270,6 +2409,11 @@ export default function Drive() {
           autoFocus
           disabled={!calendar.length}
           onClick={() => {
+            if (newWorld && setup.series !== "legends") {
+              const w = createWorld(Math.floor(Math.random() * 2 ** 31), setup.series, worldTeam);
+              saveWorld(w);
+              return startSeason(w, setup);
+            }
             const c = {
               ...setup,
               calendar,
@@ -2282,7 +2426,7 @@ export default function Drive() {
           }}
           className="mt-4 min-h-11 w-full rounded-md bg-paper font-semibold text-ink active:scale-[.98] disabled:opacity-40"
         >
-          Start season
+          {newWorld ? "Start career" : "Start season"}
         </button>
       </>
     );

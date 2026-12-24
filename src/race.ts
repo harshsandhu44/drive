@@ -517,6 +517,15 @@ export const withTeam = (seats: number[], mine: number) => {
   }
   return [...out, mine];
 };
+// A career world's drivers in place of a series' listed ones, or the listed ones back with null.
+// ponytail: the engine reads LEVELS' drivers by roster index everywhere, so this swaps them in
+// place (idempotent) rather than thread a roster through the race; a lineup's seats index it.
+const LISTED = Object.fromEntries(
+  Object.entries(LEVELS).map(([lv, { drivers }]) => [lv, drivers.slice()]),
+) as Record<Level, (typeof LEVELS)[Level]["drivers"]>;
+export const setRoster = (lv: Level, drivers: (typeof LEVELS)[Level]["drivers"] | null) => {
+  LEVELS[lv].drivers.splice(0, CARS, ...(drivers ?? LISTED[lv]));
+};
 export const seated = (lv: Level, seats: number[], id: number) =>
   LEVELS[lv].drivers[seats[id] ?? id]!;
 export const driver = (race: Race, id: number) => seated(race.level, race.seats, id);

@@ -2,7 +2,7 @@
 // Run: node src/world.check.ts
 import assert from "node:assert/strict";
 import { LEVELS } from "./race.ts";
-import { SERIES, create, finish, next, offers, playerOf, type World } from "./world.ts";
+import { SERIES, create, lineupOf, finish, next, offers, playerOf, type World } from "./world.ts";
 
 const live = (w: World) => w.pilots.filter((p) => p.retired === undefined);
 // Every team has its two drivers, in every series, and nobody's older than the series allows.
@@ -88,5 +88,26 @@ const grid = (w: World, at: string) => {
   assert.deepEqual(a, b, "a year repeats");
   assert.notEqual(playerOf(a)!.retired, undefined, "retiring ends your career");
   assert.deepEqual(offers(a), [], "with no offers once you've retired");
+}
+// The lineup for the race engine: you in car 0, your team's other driver beside you, every pilot
+// once, and your team's number last.
+{
+  for (const [series, team] of [
+    ["pro", 4],
+    ["amateur", 0],
+    ["intermediate", 10],
+  ] as const) {
+    const w = create(2, series, team);
+    const { seats, drivers, ids } = lineupOf(w);
+    assert.equal(drivers.length, 22);
+    assert.equal(seats.length, 23, "a seat for each car, then your team");
+    assert.equal(seats[22], team);
+    assert.equal(seats[0], 0, "you're car 0");
+    assert.equal(ids[0], playerOf(w)!.id);
+    assert.equal(new Set(seats.slice(0, 22)).size, 22, "every driver once");
+    assert.equal(new Set(ids).size, 22);
+    const mate = w.pilots.find((p) => p.id === ids[1])!;
+    assert.deepEqual([mate.series, mate.team], [series, team], "beside you is your teammate");
+  }
 }
 console.log("world: ok");
