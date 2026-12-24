@@ -799,6 +799,14 @@ export default function Drive() {
   const [newWorld, setNewWorld] = useState(false);
   const [worldTeam, setWorldTeam] = useState(0);
   const [abandoning, setAbandoning] = useState(false);
+  // The main menu: a full-screen page with no race behind it. The race (and its 3D scene) loads
+  // only when you continue, and the one thing you asked for (a race, qualifying, or either
+  // simulated) starts as soon as it has.
+  const [menu, setMenu] = useState(true);
+  const intent = useRef<"race" | "quali" | "simRace" | "simQuali" | null>(null);
+  const [menuSky, setMenuSky] = useState<Weather | null>(null);
+  const menuSkyRef = useRef<Weather | null>(null);
+  const tyreRef = useRef<Tyre>("medium");
   const simulate = useRef<(t: Tyre | null) => void>(() => {});
   const saveCareer = (c: Career | null) => {
     careerRef.current = c;
@@ -839,6 +847,41 @@ export default function Drive() {
   const qualify = useRef<() => void>(() => {});
   const [full, setFull] = useState(() => careerNow()?.full ?? read(QUALI, false));
   const fullRef = useRef(full);
+  tyreRef.current = tyre;
+  // On the menu, the weekend's weather is drawn here (the race takes it as it stands when it loads),
+  // and the forecast the strategy reads is from a race built for the purpose; once the race is
+  // loaded the grid screen has its own.
+  useEffect(() => {
+    if (!menu) return;
+    const lap = (built.LENGTH * 1000) / 55;
+    const mode = inCareer ? "auto" : weather;
+    const next = shownWeather ? drawWeather(trackId, mode, (laps + (full ? 15 : 1)) * lap) : null;
+    menuSkyRef.current = next;
+    setMenuSky(next);
+    pickWing(built.WING);
+  }, [menu, trackId, built, shownWeather, weather, inCareer, laps, full]);
+  const seatKey = seats.join();
+  const preview = useMemo(
+    () =>
+      menu
+        ? newRace(
+            built,
+            GRID,
+            Math.random,
+            "medium",
+            level,
+            laps,
+            true,
+            undefined,
+            seats,
+            menuSky && structuredClone(menuSky),
+          )
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `seats` is dealt afresh each render; its key stands for it.
+    [menu, built, level, laps, menuSky, seatKey],
+  );
+  const rainNow = menu ? (preview ? teamWater(preview, 0) : null) : gridRain;
+  const skyNow = menu && preview ? skyRead(preview) : gridSky;
   const [timing, setTiming] = useState<Timing | null>(null);
   const leaveGarage = useRef<() => void>(() => {});
   const fastForward = useRef<() => void>(() => {});
@@ -1015,6 +1058,7 @@ export default function Drive() {
   };
 
   useEffect(() => {
+    if (menu) return;
     const cv = stage.current!;
     const mv = map.current!;
     const mctx = mv.getContext("2d")!;
@@ -1312,6 +1356,11 @@ export default function Drive() {
     let carried: Weather | null = null;
     const raceSky = (laps: number) => {
       if (!weatherShownRef.current) return null;
+      if (menuSkyRef.current && lineupRef.current === GRID) {
+        const drawn = menuSkyRef.current;
+        menuSkyRef.current = null;
+        return structuredClone(drawn);
+      }
       if (lineupRef.current !== GRID && sky) {
         carried ??= structuredClone(sky);
         return structuredClone(carried);
@@ -2206,8 +2255,17 @@ export default function Drive() {
         ro.observe(cv);
         setStatus("ready");
         last = performance.now();
+        // The wing you picked on the menu, not the track's suggestion start() puts back.
+        const picked = wingRef.current;
         start();
         raf = requestAnimationFrame(frame);
+        const want = intent.current;
+        intent.current = null;
+        if (want) pickWing(picked);
+        if (want === "race") go.current(tyreRef.current);
+        else if (want === "quali") qualify.current();
+        else if (want === "simRace") simulate.current(tyreRef.current);
+        else if (want === "simQuali") simulate.current(null);
       })
       .catch(() => !dead && setStatus("error"));
 
@@ -2220,8 +2278,23 @@ export default function Drive() {
       audio.current?.close();
       audio.current = null;
     };
-  }, [trackId]);
+  }, [trackId, menu]);
 
+  // On the menu, the choice waits for the race to load; with the race loaded (after qualifying, or
+  // between rounds) it's made at once.
+  const proceed = (want: NonNullable<typeof intent.current>, now: () => void) => {
+    if (!menu) return now();
+    intent.current = want;
+    setStatus("loading");
+    setMenu(false);
+  };
+  const backToMenu = () => {
+    unqualify();
+    setAbandoning(false);
+    setStatus("loading");
+    setGrid(true);
+    setMenu(true);
+  };
   const shown = status === "ready" ? "" : "opacity-0";
   // The championships, in a career.
   const champs = career && standings(career.rounds, sprints(career));
@@ -2850,7 +2923,7 @@ export default function Drive() {
 
         {settings && (
           <div
-            className="absolute inset-0 z-10 grid place-items-center bg-ink/70 p-4"
+            className="fixed inset-0 z-40 grid place-items-center bg-ink/70 p-4"
             onClick={(e) => e.target === e.currentTarget && setSettings(false)}
           >
             <div
@@ -3415,12 +3488,11 @@ export default function Drive() {
           </div>
         )}
 
-        {grid && status === "ready" && !result && (
-          <div className="absolute inset-0 grid place-items-center bg-ink/40 p-4">
-            <div
-              className={`${panel} max-h-full w-full max-w-sm overflow-y-auto p-4 md:max-w-lg md:p-5 lg:max-w-[1200px] lg:columns-3 lg:gap-x-5 lg:p-4 lg:[&>*]:break-inside-avoid`}
-            >
-              <div role="radiogroup" aria-label="Mode" className="mb-3 grid grid-cols-2 gap-2">
+        {(menu || (grid && status === "ready" && !result)) && (
+          <div className="fixed inset-0 z-30 flex flex-col bg-ink text-paper">
+            <header className="flex items-center gap-3 border-b border-paper/15 px-4 py-3 md:gap-6 md:px-8">
+              <span className="disp text-2xl">Drive</span>
+              <div role="radiogroup" aria-label="Mode" className="grid w-56 grid-cols-2 gap-2">
                 {(
                   [
                     [false, "Race"],
@@ -3439,374 +3511,413 @@ export default function Drive() {
                   </button>
                 ))}
               </div>
-              {inCareer && !live(career) ? (
-                careerStart()
-              ) : (
-                <>
-                  {inCareer && career && (
-                    <>
-                      <p className="disp text-xl">
-                        Round {career.rounds.length + 1}/{calOf(career).length} · {def.name}
-                      </p>
-                      <p className={`${label} mt-1`}>
-                        {LEVELS[career.series].series} season, {DISTANCES[career.dist]!.name}
-                        {career.full ? ", full qualifying" : ""}. Grid P{slot}
-                        {qualified ? ", qualified." : ": qualify for a better slot."}
-                      </p>
-                      <ol className="mt-3 grid grid-cols-5 gap-1 md:grid-cols-10">
-                        {calOf(career).map((id, k) => {
-                          const r = career.rounds[k];
-                          return (
-                            <li
-                              key={k}
-                              className={`rounded-sm px-1 py-1 text-center text-[11px] ring-1 ${k === career.rounds.length ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+              <div className="ml-auto flex items-center gap-2">
+                {!menu && (
+                  <button
+                    type="button"
+                    onClick={backToMenu}
+                    className="min-h-11 rounded-md px-3 text-sm font-semibold ring-1 ring-paper/25 active:scale-[.98]"
+                  >
+                    Main menu
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={openSettings}
+                  aria-haspopup="dialog"
+                  className="flex min-h-11 items-center gap-1.5 px-2 text-soft active:scale-[.96]"
+                >
+                  <Cog />
+                  Settings
+                </button>
+              </div>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-[1400px] p-4 md:p-8">
+                {inCareer && !live(career) ? (
+                  <div className="mx-auto max-w-3xl">{careerStart()}</div>
+                ) : (
+                  <>
+                    <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+                      <div>
+                        {inCareer && career && (
+                          <>
+                            <p className="disp text-xl">
+                              Round {career.rounds.length + 1}/{calOf(career).length} · {def.name}
+                            </p>
+                            <p className={`${label} mt-1`}>
+                              {LEVELS[career.series].series} season, {DISTANCES[career.dist]!.name}
+                              {career.full ? ", full qualifying" : ""}. Grid P{slot}
+                              {qualified ? ", qualified." : ": qualify for a better slot."}
+                            </p>
+                            <ol className="mt-3 grid grid-cols-5 gap-1 md:grid-cols-10">
+                              {calOf(career).map((id, k) => {
+                                const r = career.rounds[k];
+                                return (
+                                  <li
+                                    key={k}
+                                    className={`rounded-sm px-1 py-1 text-center text-[11px] ring-1 ${k === career.rounds.length ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+                                  >
+                                    <span className="block truncate text-soft">
+                                      {trackName(id).split(" ")[0]}
+                                    </span>
+                                    <span className="block font-semibold">
+                                      {!r
+                                        ? "–"
+                                        : r.none.includes(0)
+                                          ? "DNF"
+                                          : `P${r.order.indexOf(0) + 1}`}
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                            {decidable(career.rounds, sprints(career), leftIn(career)) && (
+                              <TitleScenarios
+                                series={career.series}
+                                seats={career.seats ?? REAL}
+                                rounds={career.rounds}
+                                sprints={sprints(career)}
+                                left={leftIn(career)}
+                              />
+                            )}
+                            {seasonOf(career)}
+                          </>
+                        )}
+                        {!inCareer && (
+                          <>
+                            <p className="disp text-xl">Grid P{slot}</p>
+                            <p className={`${label} mt-1`}>
+                              {qualified
+                                ? "Qualified. A new track, field or distance means qualifying again."
+                                : "Pick the track, the field, the distance and your tyres. Qualify for a better slot."}
+                            </p>
+                            {trackRecord ? (
+                              <p className={`${label} mt-1`}>
+                                Your record <span className="text-paper">{fmt(trackRecord)}</span>
+                              </p>
+                            ) : null}
+                            <div
+                              role="radiogroup"
+                              aria-label="Track"
+                              className="mt-4 grid grid-cols-3 gap-2 md:grid-cols-5"
                             >
-                              <span className="block truncate text-soft">
-                                {trackName(id).split(" ")[0]}
-                              </span>
-                              <span className="block font-semibold">
-                                {!r
-                                  ? "–"
-                                  : r.none.includes(0)
-                                    ? "DNF"
-                                    : `P${r.order.indexOf(0) + 1}`}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ol>
-                      {decidable(career.rounds, sprints(career), leftIn(career)) && (
-                        <TitleScenarios
-                          series={career.series}
-                          seats={career.seats ?? REAL}
-                          rounds={career.rounds}
-                          sprints={sprints(career)}
-                          left={leftIn(career)}
-                        />
-                      )}
-                      {seasonOf(career)}
-                    </>
-                  )}
-                  {!inCareer && (
-                    <>
-                      <p className="disp text-xl">Grid P{slot}</p>
-                      <p className={`${label} mt-1`}>
-                        {qualified
-                          ? "Qualified. A new track, field or distance means qualifying again."
-                          : "Pick the track, the field, the distance and your tyres. Qualify for a better slot."}
-                      </p>
-                      {trackRecord ? (
-                        <p className={`${label} mt-1`}>
-                          Your record <span className="text-paper">{fmt(trackRecord)}</span>
-                        </p>
-                      ) : null}
-                      <div
-                        role="radiogroup"
-                        aria-label="Track"
-                        className="mt-4 grid grid-cols-3 gap-2 md:grid-cols-5"
-                      >
-                        {TRACKS.map((t) => {
-                          const { box2: b, thumb } = SHAPES.get(t.id)!;
-                          return (
+                              {TRACKS.map((t) => {
+                                const { box2: b, thumb } = SHAPES.get(t.id)!;
+                                return (
+                                  <button
+                                    key={t.id}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={trackId === t.id}
+                                    onClick={() => {
+                                      if (t.id === trackId) return;
+                                      write(TRACK, t.id);
+                                      unqualify();
+                                      setStatus("loading");
+                                      setTrackId(t.id);
+                                    }}
+                                    className={`rounded-md p-2 text-left ring-1 active:scale-[.98] lg:p-1.5 ${trackId === t.id ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+                                  >
+                                    <svg
+                                      viewBox={`0 0 ${b.w} ${b.h}`}
+                                      aria-hidden="true"
+                                      className="h-9 w-full lg:h-6"
+                                    >
+                                      <path
+                                        d={thumb}
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="1.5"
+                                        strokeLinejoin="round"
+                                        vectorEffect="non-scaling-stroke"
+                                      />
+                                    </svg>
+                                    <span className="mt-1.5 block truncate text-xs lg:mt-1 lg:text-[11px]">
+                                      {t.name}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div
+                              role="radiogroup"
+                              aria-label="Field"
+                              className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4"
+                            >
+                              {STEPS.map(([l, name, field]) => (
+                                <button
+                                  key={l}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={level === l}
+                                  onClick={() => {
+                                    setLevel(l);
+                                    write(LEVEL, l);
+                                    unqualify();
+                                    levelRef.current = l;
+                                    regrid.current();
+                                  }}
+                                  className={`rounded-md p-2.5 text-left ring-1 active:scale-[.98] ${level === l ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+                                >
+                                  <span className="block text-[13px] font-semibold">{name}</span>
+                                  <span className="block text-xs text-soft">{field}</span>
+                                </button>
+                              ))}
+                            </div>
+                            <div
+                              role="radiogroup"
+                              aria-label="Race distance"
+                              className="mt-2 grid grid-cols-5 gap-2"
+                            >
+                              {DISTANCES.map((d, k) => (
+                                <button
+                                  key={d.name}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={dist === k}
+                                  onClick={() => {
+                                    setDist(k);
+                                    write(DIST, k);
+                                    unqualify();
+                                    distRef.current = k;
+                                    regrid.current();
+                                  }}
+                                  className={`min-h-11 rounded-md px-1 text-sm ring-1 active:scale-[.98] ${dist === k ? "bg-lamp font-semibold ring-paper" : "ring-paper/25"}`}
+                                >
+                                  <span className="block">{d.name}</span>
+                                  <span className="block text-xs font-normal text-soft">
+                                    {lapsOf(d, built)} laps
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                            <Lineup
+                              lv={level}
+                              pick={pickNow}
+                              set={(p) => {
+                                savePick(level, p);
+                                unqualify();
+                                regrid.current();
+                              }}
+                            />
+                          </>
+                        )}
+                      </div>
+                      <div>
+                        <div
+                          role="radiogroup"
+                          aria-label="Tyres"
+                          className={`mt-2 grid gap-2 ${tyres.length > 3 ? "grid-cols-5" : "grid-cols-3"}`}
+                        >
+                          {tyres.map((t) => (
                             <button
-                              key={t.id}
+                              key={t}
                               type="button"
                               role="radio"
-                              aria-checked={trackId === t.id}
-                              onClick={() => {
-                                if (t.id === trackId) return;
-                                write(TRACK, t.id);
-                                unqualify();
-                                setStatus("loading");
-                                setTrackId(t.id);
-                              }}
-                              className={`rounded-md p-2 text-left ring-1 active:scale-[.98] lg:p-1.5 ${trackId === t.id ? "bg-lamp ring-paper" : "ring-paper/25"}`}
+                              aria-checked={tyre === t}
+                              onClick={() => setTyre(t)}
+                              className={`rounded-md p-2.5 text-left ring-1 active:scale-[.98] lg:p-2 ${tyre === t ? "bg-lamp ring-paper" : "ring-paper/25"}`}
                             >
-                              <svg
-                                viewBox={`0 0 ${b.w} ${b.h}`}
-                                aria-hidden="true"
-                                className="h-9 w-full lg:h-6"
-                              >
-                                <path
-                                  d={thumb}
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="1.5"
-                                  strokeLinejoin="round"
-                                  vectorEffect="non-scaling-stroke"
-                                />
-                              </svg>
-                              <span className="mt-1.5 block truncate text-xs lg:mt-1 lg:text-[11px]">
-                                {t.name}
+                              <span className={`disp block text-xl leading-none ${TYRE_INK[t]}`}>
+                                {letter(t)}
+                              </span>
+                              <span className="mt-1.5 block text-sm">
+                                {TYRES[t].name.slice(0, -1)}
+                              </span>
+                              <span className="block text-xs text-soft lg:text-[11px] lg:leading-tight">
+                                {blurb(t, stintLaps(t, laps, built))}
                               </span>
                             </button>
-                          );
-                        })}
-                      </div>
-                      <div
-                        role="radiogroup"
-                        aria-label="Field"
-                        className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4"
-                      >
-                        {STEPS.map(([l, name, field]) => (
-                          <button
-                            key={l}
-                            type="button"
-                            role="radio"
-                            aria-checked={level === l}
-                            onClick={() => {
-                              setLevel(l);
-                              write(LEVEL, l);
-                              unqualify();
-                              levelRef.current = l;
+                          ))}
+                        </div>
+                        <div
+                          role="radiogroup"
+                          aria-label="Rear wing"
+                          className="mt-2 grid grid-cols-5 gap-2"
+                        >
+                          {WING_STEPS.map((w) => (
+                            <button
+                              key={w}
+                              type="button"
+                              role="radio"
+                              aria-checked={wing === w}
+                              disabled={qualified && wing !== w}
+                              onClick={() => pickWing(w)}
+                              className={`min-h-11 rounded-md px-1 text-sm ring-1 active:scale-[.98] disabled:opacity-40 ${wing === w ? "bg-lamp font-semibold ring-paper" : "ring-paper/25"}`}
+                            >
+                              <span className="block">Wing {w}</span>
+                              {w === built.WING ? (
+                                <span className="block text-xs font-normal text-soft">Team</span>
+                              ) : null}
+                            </button>
+                          ))}
+                        </div>
+                        <p className={`${label} mt-2`}>
+                          {qualified ? "Parc fermé: your qualifying wing. " : ""}
+                          <span className="text-paper">{wingText(wing)}</span>
+                        </p>
+                        {laps > 1 && (
+                          <div className="mt-2">
+                            <p className={`${label} mb-1`}>Race strategy</p>
+                            <Strategy
+                              plans={gridPlans(laps, built, tyre, rainNow, gridSlots)}
+                              on={
+                                gridSlot >= 0
+                                  ? gridSlot
+                                  : Math.max(
+                                      0,
+                                      gridPlans(laps, built, tyre, rainNow, gridSlots).findIndex(
+                                        (p) => p.tyres.join() === gridPlan,
+                                      ),
+                                    )
+                              }
+                              laps={laps}
+                              from={0}
+                              time={(p) => planTime({ fastest: null, track: built }, p)}
+                              evaluate={(c) => evalPlan(laps, built, null, c, rainNow)}
+                              tyres={tyres}
+                              fixed={null}
+                              pick={(k) => {
+                                const p = gridPlans(laps, built, tyre, rainNow, gridSlots)[k]!;
+                                const slot = p.custom ? k : -1;
+                                setGridSlot(slot);
+                                gridSlotRef.current = slot;
+                                setGridPlan(p.tyres.join());
+                                gridPlanRef.current = p.tyres.join();
+                                if (p.custom) setTyre(p.tyres[0]!);
+                              }}
+                              edit={(k, c) => {
+                                const next = gridSlots.map((o, i) => (i === k ? c : o));
+                                setGridSlots(next);
+                                gridSlotsRef.current = next;
+                                if (c && gridSlot === k) setTyre(c.tyres[0]!);
+                                if (!c && gridSlot === k) {
+                                  setGridSlot(-1);
+                                  gridSlotRef.current = -1;
+                                }
+                                return null;
+                              }}
+                            />
+                          </div>
+                        )}
+                        {shownWeather && (
+                          <div className="mt-2 rounded-md p-2.5 ring-1 ring-paper/25">
+                            <p className="disp text-lg leading-tight">{skyNow.now}</p>
+                            <p className={`${label} mt-1`}>
+                              {skyNow.best}. Overtake is off in the wet. Forecast{" "}
+                              <span className="text-paper">{rainRead(rainNow)}</span>
+                            </p>
+                          </div>
+                        )}
+                        {shownWeather && !inCareer && !qualified && (
+                          <Choice
+                            name="Weather"
+                            value={weather}
+                            options={SKIES}
+                            pick={(m: Mode) => {
+                              setWeather(m);
+                              write(WEATHER, m);
+                              weatherRef.current = m;
                               regrid.current();
                             }}
-                            className={`rounded-md p-2.5 text-left ring-1 active:scale-[.98] ${level === l ? "bg-lamp ring-paper" : "ring-paper/25"}`}
-                          >
-                            <span className="block text-[13px] font-semibold">{name}</span>
-                            <span className="block text-xs text-soft">{field}</span>
-                          </button>
-                        ))}
-                      </div>
-                      <div
-                        role="radiogroup"
-                        aria-label="Race distance"
-                        className="mt-2 grid grid-cols-5 gap-2"
-                      >
-                        {DISTANCES.map((d, k) => (
-                          <button
-                            key={d.name}
-                            type="button"
-                            role="radio"
-                            aria-checked={dist === k}
-                            onClick={() => {
-                              setDist(k);
-                              write(DIST, k);
-                              unqualify();
-                              distRef.current = k;
-                              regrid.current();
+                          />
+                        )}
+                        {!qualified && !inCareer && (
+                          <Choice
+                            name="Qualifying"
+                            value={full}
+                            options={[
+                              [false, "Quick: one lap"],
+                              [true, "Full: Q1, Q2, Q3"],
+                            ]}
+                            pick={(v) => {
+                              setFull(v);
+                              fullRef.current = v;
+                              write(QUALI, v);
                             }}
-                            className={`min-h-11 rounded-md px-1 text-sm ring-1 active:scale-[.98] ${dist === k ? "bg-lamp font-semibold ring-paper" : "ring-paper/25"}`}
-                          >
-                            <span className="block">{d.name}</span>
-                            <span className="block text-xs font-normal text-soft">
-                              {lapsOf(d, built)} laps
-                            </span>
-                          </button>
-                        ))}
+                          />
+                        )}
                       </div>
-                      <Lineup
-                        lv={level}
-                        pick={pickNow}
-                        set={(p) => {
-                          savePick(level, p);
-                          unqualify();
-                          regrid.current();
-                        }}
-                      />
-                    </>
-                  )}
-                  <div
-                    role="radiogroup"
-                    aria-label="Tyres"
-                    className={`mt-2 grid gap-2 ${tyres.length > 3 ? "grid-cols-5" : "grid-cols-3"}`}
-                  >
-                    {tyres.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        role="radio"
-                        aria-checked={tyre === t}
-                        onClick={() => setTyre(t)}
-                        className={`rounded-md p-2.5 text-left ring-1 active:scale-[.98] lg:p-2 ${tyre === t ? "bg-lamp ring-paper" : "ring-paper/25"}`}
-                      >
-                        <span className={`disp block text-xl leading-none ${TYRE_INK[t]}`}>
-                          {letter(t)}
-                        </span>
-                        <span className="mt-1.5 block text-sm">{TYRES[t].name.slice(0, -1)}</span>
-                        <span className="block text-xs text-soft lg:text-[11px] lg:leading-tight">
-                          {blurb(t, stintLaps(t, laps, built))}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <div
-                    role="radiogroup"
-                    aria-label="Rear wing"
-                    className="mt-2 grid grid-cols-5 gap-2"
-                  >
-                    {WING_STEPS.map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        role="radio"
-                        aria-checked={wing === w}
-                        disabled={qualified && wing !== w}
-                        onClick={() => pickWing(w)}
-                        className={`min-h-11 rounded-md px-1 text-sm ring-1 active:scale-[.98] disabled:opacity-40 ${wing === w ? "bg-lamp font-semibold ring-paper" : "ring-paper/25"}`}
-                      >
-                        <span className="block">Wing {w}</span>
-                        {w === built.WING ? (
-                          <span className="block text-xs font-normal text-soft">Team</span>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
-                  <p className={`${label} mt-2`}>
-                    {qualified ? "Parc fermé: your qualifying wing. " : ""}
-                    <span className="text-paper">{wingText(wing)}</span>
-                  </p>
-                  {laps > 1 && (
-                    <div className="mt-2">
-                      <p className={`${label} mb-1`}>Race strategy</p>
-                      <Strategy
-                        plans={gridPlans(laps, built, tyre, gridRain, gridSlots)}
-                        on={
-                          gridSlot >= 0
-                            ? gridSlot
-                            : Math.max(
-                                0,
-                                gridPlans(laps, built, tyre, gridRain, gridSlots).findIndex(
-                                  (p) => p.tyres.join() === gridPlan,
-                                ),
-                              )
-                        }
-                        laps={laps}
-                        from={0}
-                        time={(p) => planTime({ fastest: null, track: built }, p)}
-                        evaluate={(c) => evalPlan(laps, built, null, c, gridRain)}
-                        tyres={tyres}
-                        fixed={null}
-                        pick={(k) => {
-                          const p = gridPlans(laps, built, tyre, gridRain, gridSlots)[k]!;
-                          const slot = p.custom ? k : -1;
-                          setGridSlot(slot);
-                          gridSlotRef.current = slot;
-                          setGridPlan(p.tyres.join());
-                          gridPlanRef.current = p.tyres.join();
-                          if (p.custom) setTyre(p.tyres[0]!);
-                        }}
-                        edit={(k, c) => {
-                          const next = gridSlots.map((o, i) => (i === k ? c : o));
-                          setGridSlots(next);
-                          gridSlotsRef.current = next;
-                          if (c && gridSlot === k) setTyre(c.tyres[0]!);
-                          if (!c && gridSlot === k) {
-                            setGridSlot(-1);
-                            gridSlotRef.current = -1;
-                          }
-                          return null;
-                        }}
-                      />
                     </div>
-                  )}
-                  {shownWeather && (
-                    <div className="mt-2 rounded-md p-2.5 ring-1 ring-paper/25">
-                      <p className="disp text-lg leading-tight">{gridSky.now}</p>
-                      <p className={`${label} mt-1`}>
-                        {gridSky.best}. Overtake is off in the wet. Forecast{" "}
-                        <span className="text-paper">{rainRead(gridRain)}</span>
-                      </p>
-                    </div>
-                  )}
-                  {shownWeather && !inCareer && !qualified && (
-                    <Choice
-                      name="Weather"
-                      value={weather}
-                      options={SKIES}
-                      pick={(m: Mode) => {
-                        setWeather(m);
-                        write(WEATHER, m);
-                        weatherRef.current = m;
-                        regrid.current();
-                      }}
-                    />
-                  )}
-                  {!qualified && !inCareer && (
-                    <Choice
-                      name="Qualifying"
-                      value={full}
-                      options={[
-                        [false, "Quick: one lap"],
-                        [true, "Full: Q1, Q2, Q3"],
-                      ]}
-                      pick={(v) => {
-                        setFull(v);
-                        fullRef.current = v;
-                        write(QUALI, v);
-                      }}
-                    />
-                  )}
-                  <div className="mt-4 flex gap-2">
-                    {!qualified && (
-                      <button
-                        type="button"
-                        onClick={() => qualify.current()}
-                        className="min-h-11 flex-1 rounded-md font-semibold ring-1 ring-paper/25 active:scale-[.98]"
-                      >
-                        Qualify
-                      </button>
-                    )}
+                  </>
+                )}
+              </div>
+            </div>
+            {!(inCareer && !live(career)) && (
+              <footer className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-paper/15 px-4 py-3 md:px-8">
+                <p className={`${label} hidden md:block`}>
+                  <span className="text-paper">{def.name}</span> · {LEVELS[level].series} ·{" "}
+                  {DISTANCES[dist]!.name}, {laps} {laps === 1 ? "lap" : "laps"} · Grid P{slot}
+                </p>
+                {inCareer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!abandoning) return setAbandoning(true);
+                      // A world season has no career to go back to without it.
+                      if (career?.world) saveWorld(null);
+                      saveCareer(null);
+                      setAbandoning(false);
+                    }}
+                    className="min-h-11 rounded-md px-3 text-sm text-soft ring-1 ring-paper/25 active:scale-[.98]"
+                  >
+                    {abandoning
+                      ? `Really abandon the ${career?.world ? "career" : "season"}?`
+                      : `Abandon ${career?.world ? "career" : "season"}`}
+                  </button>
+                )}
+                <div className="ml-auto flex flex-wrap gap-2">
+                  {inCareer && !qualified && (
                     <button
                       type="button"
-                      autoFocus
-                      onClick={() => go.current(tyre)}
-                      className="min-h-11 flex-1 rounded-md bg-paper font-semibold text-ink active:scale-[.98]"
+                      onClick={() => proceed("simQuali", () => simulate.current(null))}
+                      className="min-h-11 rounded-md px-4 text-sm ring-1 ring-paper/25 active:scale-[.98]"
                     >
-                      {inCareer ? "Race" : "Line up"}
+                      Sim qualifying
                     </button>
-                  </div>
-                  {inCareer && (
-                    // Either session simulated: the team drives your car, at your level's pace.
-                    <div className="mt-2 flex gap-2">
-                      {!qualified && (
-                        <button
-                          type="button"
-                          onClick={() => simulate.current(null)}
-                          className="min-h-11 flex-1 rounded-md text-sm ring-1 ring-paper/25 active:scale-[.98]"
-                        >
-                          Sim qualifying
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => simulate.current(tyre)}
-                        className="min-h-11 flex-1 rounded-md text-sm ring-1 ring-paper/25 active:scale-[.98]"
-                      >
-                        Sim race
-                      </button>
-                    </div>
                   )}
-                  <p className="mt-2 text-xs text-soft pointer-coarse:hidden">
+                  {inCareer && (
+                    <button
+                      type="button"
+                      onClick={() => proceed("simRace", () => simulate.current(tyre))}
+                      className="min-h-11 rounded-md px-4 text-sm ring-1 ring-paper/25 active:scale-[.98]"
+                    >
+                      Sim race
+                    </button>
+                  )}
+                  {!qualified && (
+                    <button
+                      type="button"
+                      onClick={() => proceed("quali", () => qualify.current())}
+                      className="min-h-11 rounded-md px-5 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
+                    >
+                      Qualify
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => proceed("race", () => go.current(tyre))}
+                    className="min-h-11 rounded-md bg-paper px-6 font-semibold text-ink active:scale-[.98]"
+                  >
+                    {menu ? "Continue" : inCareer ? "Race" : "Line up"}
+                  </button>
+                </div>
+                {!menu && (
+                  <p className="w-full text-xs text-soft pointer-coarse:hidden">
                     {tyres.length > 3 ? "1 to 5" : "1, 2 or 3"} to pick tyres, [ and ] the wing,
                     Enter to line up.
                   </p>
-                  {inCareer && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!abandoning) return setAbandoning(true);
-                        // A world season has no career to go back to without it.
-                        if (career?.world) saveWorld(null);
-                        saveCareer(null);
-                        setAbandoning(false);
-                      }}
-                      className="mt-3 min-h-11 w-full rounded-md text-sm text-soft ring-1 ring-paper/25 active:scale-[.98]"
-                    >
-                      {abandoning
-                        ? `Really abandon the ${career?.world ? "career" : "season"}?`
-                        : `Abandon ${career?.world ? "career" : "season"}`}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+                )}
+              </footer>
+            )}
           </div>
         )}
 
         {rules && (
           <div
-            className="absolute inset-0 grid place-items-center bg-ink/60 p-4"
+            className="fixed inset-0 z-40 grid place-items-center bg-ink/60 p-4"
             onClick={(e) => e.target === e.currentTarget && setRules(false)}
           >
             <div
