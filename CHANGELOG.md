@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/harshsandhu44/drive/compare/v1.18.0...v1.18.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **drive:** have career teams re-sign their drivers before the market opens ([addb741](https://github.com/harshsandhu44/drive/commit/addb74139ad254c97c0d803e262705f99f9ea984))
+
 ## [1.18.0](https://github.com/harshsandhu44/drive/compare/v1.17.0...v1.18.0) (2026-12-24)
 
 
