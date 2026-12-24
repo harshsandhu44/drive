@@ -19,7 +19,7 @@ const CAR_PTS = 12;
 const LUCK = 6;
 const DNF = 0.07;
 // A team keeps its driver over an equal one by this much.
-const LOYAL = 6;
+const LOYAL = 4;
 // Where age starts to take a rating, and where a driver may retire: the odds grow each year over.
 const PRIME = 33;
 const RETIRE_AT = 34;
@@ -184,14 +184,14 @@ const avgPace = (w: World, s: Series) => {
 // old one's years.
 export const value = (p: Pilot) =>
   p.pace +
-  (p.last ? 8 * (1 - (p.last.rank - 1) / Math.max(1, p.last.of - 1)) : 0) +
+  (p.last ? 12 * (1 - (p.last.rank - 1) / Math.max(1, p.last.of - 1)) : 0) +
   (p.age < 24 ? (p.potential - 50) / 10 : 0) -
   Math.max(0, p.age - 32) * 0.5;
 // How long a team signs him for: three years for one well above the series' average, one for one
 // below it.
 const yearsFor = (w: World, p: Pilot) => {
   const over = value(p) - avgPace(w, p.series) - 4;
-  return over >= 8 ? 3 : over >= 0 ? 2 : 1;
+  return over >= 10 ? 3 : over >= 2 ? 2 : 1;
 };
 
 // A new world: the 2026 grids, you in `team` of `series` (BMW is team 0) in the seat of that
@@ -356,7 +356,7 @@ export function finish(w0: World, played?: Played) {
   for (const s of SERIES)
     w.cars[s] = w.cars[s].map((c) =>
       s === "pro"
-        ? clamp(0.9 * c + 0.05 + 0.2 * (rand() - 0.5), 0, 1)
+        ? clamp(0.95 * c + 0.025 + 0.15 * (rand() - 0.5), 0, 1)
         : clamp(0.9 * c + 0.05 + 0.1 * (rand() - 0.5), 0.3, 0.7),
     );
   return { world: w, tables };
@@ -391,7 +391,7 @@ function market(w: World, rand: () => number) {
             idx(p.series) >= idx(s) - 1 &&
             !p.player &&
             (free.has(p.id) ||
-              (idx(p.series) === idx(s) - 1 && p.until > w.year && (p.last?.rank ?? 99) <= 3)),
+              (idx(p.series) === idx(s) - 1 && p.until > w.year && (p.last?.rank ?? 99) <= 4)),
         );
         let best = pool
           .map((p) => ({ p, score: scoreFor(p, s, t) + rand() * 1.5 }))

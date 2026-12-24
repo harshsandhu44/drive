@@ -75,6 +75,41 @@ const grid = (w: World, at: string) => {
   assert.ok(stats.f1Champs.size >= 2, "more than one driver wins the title");
 }
 
+// The F1 grid turns over as the real one does: about three new faces a year, and a driver lasts
+// about six seasons in it; the titles go to a handful of drivers over twenty-five years.
+{
+  let faces = 0;
+  let years = 0;
+  const stay: Record<number, number> = {};
+  const champs = new Set<number>();
+  for (const seed of [1, 2, 3, 4]) {
+    let w = create(seed, "pro", 4);
+    let was = new Set(w.pilots.filter((p) => p.series === "pro").map((p) => p.id));
+    for (let y = 0; y < 25; y++) {
+      const { world } = finish(w);
+      const mine = playerOf(world)!;
+      w = next(world, offers(world)[0] ?? (mine.until > world.year ? undefined : "retire"));
+      const now = new Set(
+        live(w)
+          .filter((p) => p.series === "pro")
+          .map((p) => p.id),
+      );
+      if (y > 2) [faces, years] = [faces + [...now].filter((id) => !was.has(id)).length, years + 1];
+      for (const id of now) stay[seed * 1000 + id] = (stay[seed * 1000 + id] ?? 0) + 1;
+      was = now;
+    }
+    for (const h of w.history.filter((h) => h.series === "pro"))
+      champs.add(seed * 1000 + h.champion);
+  }
+  const lasts = Object.values(stay).reduce((a, b) => a + b, 0) / Object.keys(stay).length;
+  console.log(
+    `F1: ${(faces / years).toFixed(1)} new faces a year, ${lasts.toFixed(1)} seasons each, ${champs.size / 4} champions in 25 years`,
+  );
+  assert.ok(faces / years > 2 && faces / years < 5, "about three new F1 drivers a year");
+  assert.ok(lasts > 4 && lasts < 9, "a driver lasts about six seasons in F1");
+  assert.ok(champs.size / 4 >= 7 && champs.size / 4 <= 16, "titles go round a handful of drivers");
+}
+
 // Doing well gets offers from a series up; doing badly gets none from there.
 {
   const base = create(3, "amateur", 2);
