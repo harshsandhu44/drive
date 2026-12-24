@@ -16,7 +16,7 @@ const STEP = 6;
 // What a team's car's worth in rating points, best to worst; a round's luck, and its odds of a
 // retirement. ponytail: tuned by eye in world.check.ts.
 const CAR_PTS = 12;
-const LUCK = 6;
+const LUCK = 8;
 const DNF = 0.07;
 // A team keeps its driver over an equal one by this much.
 const LOYAL = 7;
@@ -356,7 +356,7 @@ export function finish(w0: World, played?: Played) {
   for (const s of SERIES)
     w.cars[s] = w.cars[s].map((c) =>
       s === "pro"
-        ? clamp(0.95 * c + 0.025 + 0.15 * (rand() - 0.5), 0, 1)
+        ? clamp(0.92 * c + 0.04 + 0.18 * (rand() - 0.5), 0, 1)
         : clamp(0.9 * c + 0.05 + 0.1 * (rand() - 0.5), 0.3, 0.7),
     );
   return { world: w, tables };

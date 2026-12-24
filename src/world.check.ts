@@ -76,7 +76,7 @@ const grid = (w: World, at: string) => {
 }
 
 // The F1 grid turns over as the real one does: about three new faces a year, and a driver lasts
-// about six seasons in it; the titles go to a handful of drivers over twenty-five years.
+// about six seasons in it; about nine or ten drivers share the titles over twenty-five years, as in 2000 to 2025.
 {
   let faces = 0;
   let years = 0;
