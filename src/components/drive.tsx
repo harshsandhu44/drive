@@ -3742,12 +3742,16 @@ export default function Drive() {
                       type="button"
                       onClick={() => {
                         if (!abandoning) return setAbandoning(true);
+                        // A world season has no career to go back to without it.
+                        if (career?.world) saveWorld(null);
                         saveCareer(null);
                         setAbandoning(false);
                       }}
                       className="mt-3 min-h-11 w-full rounded-md text-sm text-soft ring-1 ring-paper/25 active:scale-[.98]"
                     >
-                      {abandoning ? "Really abandon the season?" : "Abandon season"}
+                      {abandoning
+                        ? `Really abandon the ${career?.world ? "career" : "season"}?`
+                        : `Abandon ${career?.world ? "career" : "season"}`}
                     </button>
                   )}
                 </>
