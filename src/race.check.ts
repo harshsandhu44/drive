@@ -1358,10 +1358,13 @@ const onTarmac = (r: Race["racers"][number]) =>
       .map((r) => r.id);
   const before = rank(rest);
   let spread = Infinity;
+  let opened = 0;
   run(race, 400, () => {
     if (race.sc?.caught && race.sc.run > LENGTH / 2) {
       const ds = rest.filter((r) => !r.pit).map((r) => r.dist);
-      spread = Math.min(spread, (Math.max(...ds) - Math.min(...ds)) / (ds.length - 1));
+      const each = (Math.max(...ds) - Math.min(...ds)) / (ds.length - 1);
+      spread = Math.min(spread, each);
+      if (race.neutral?.ending) opened = Math.max(opened, each);
     }
     return rest.every((r) => !r.held);
   });
@@ -1370,6 +1373,7 @@ const onTarmac = (r: Race["racers"][number]) =>
   console.log(`Safety Car: ${pitted.length} stopped under it, ${spread.toFixed(1)} m a car`);
   assert.deepEqual(kept(rank(rest)), kept(before), "nobody passes under the Safety Car");
   assert.ok(spread < 15, `the field closes up (${spread.toFixed(1)} m a car)`);
+  assert.ok(opened > spread + 10, `and opens a buffer once it's in (${opened.toFixed(1)} m a car)`);
   assert.ok(pitted.length > 0, "a cheap stop under the Safety Car is taken");
   assert.ok(race.neutral === null && !x.wreck, "the restart clears the wreck");
 }

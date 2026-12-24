@@ -899,6 +899,13 @@ const SC_WAIT = 18;
 const SC_PICK = 60;
 const CATCH_V = 65;
 const SC_LOST = 2;
+// With the Safety Car in this lap the field opens up: every car runs SC_BUFFER m further back than
+// it follows, so the leader drops back from the Safety Car (F1 lets it, within ten car lengths) and
+// the queue stretches behind. The leader then decides when to go: a computer one, GO_BASE m
+// before the line and GO_AGG more for each point of aggression, as it's down the pit lane.
+const SC_BUFFER = 20;
+const GO_BASE = 60;
+const GO_AGG = 2.5;
 const SC_STOP = 0.45;
 const VSC_STOP = 0.6;
 // The slowest a blue flag holds a car to, and how long its closing speed is averaged over (see
@@ -3316,8 +3323,21 @@ function neutralise(race: Race, dt: number) {
       const d = fwd(m, o.p * LENGTH);
       if (o !== r && !o.pit && !o.unlap && d < gap) [gap, v] = [d, o.car.v];
     }
+    // The leader, with the Safety Car in the lane, goes when it chooses: you when you're driving,
+    // a computer car at its point before the line.
+    const go =
+      n?.ending &&
+      (r.id === 0 && !teamDriving(race, r)
+        ? true
+        : fwd(m, 0) < GO_BASE + GO_AGG * driver(race, r.id).aggression);
     const queued =
-      lead || gap < 300 ? behind(v, gap, carGrip(race, r)) : forming ? CATCH_V : pace(m);
+      lead || gap < 300
+        ? behind(v, gap - (n?.ending ? SC_BUFFER : 0), carGrip(race, r))
+        : forming
+          ? CATCH_V
+          : go
+            ? Infinity
+            : pace(m);
     r.cap = forming ? Math.min(CATCH_V, queued) : queued;
   }
   for (const r of rs)
