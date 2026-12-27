@@ -248,3 +248,18 @@ console.log("world: ok");
   console.log(`Renewals: ${stayed} of ${up} stayed with their team`);
   assert.ok(stayed / up > 0.7, "most drivers re-sign with their team");
 }
+
+// Joining another team leaves it with two drivers, you and one of its own, in every series and
+// whichever team: its expiring drivers don't all re-sign beside you.
+{
+  for (const series of SERIES)
+    for (let seed = 1; seed <= 4; seed++)
+      for (const team of [1, 3, 6]) {
+        const w0 = finish(create(seed, series, 0)).world;
+        playerOf(w0)!.until = w0.year;
+        for (const p of live(w0)) if (p.series === series && p.team === team) p.until = w0.year;
+        const w = next(w0, { series, team, years: 2, kind: "new" });
+        grid(w, `${series} seed ${seed} joined team ${team}`);
+        assert.equal(playerOf(w)!.team, team, "you're on the team you signed for");
+      }
+}

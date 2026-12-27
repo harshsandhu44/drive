@@ -387,9 +387,11 @@ function market(w: World, rand: () => number) {
   );
   // First each team re-signs its own expiring drivers who are still up to it, bar the odd one who
   // walks: most stay put, as in life. The market below fills what's left.
-  for (const p of live(w)) {
+  // The better first, and never past a team's two seats (yours, if you've signed there, is one).
+  for (const p of live(w).sort((a, b) => value(b) - value(a))) {
     if (!free.has(p.id) || p.player || p.age > AGE_MAX[p.series]) continue;
     if (value(p) < avgPace(w, p.series) - STAY_BELOW || rand() < WALK) continue;
+    if (seated(p.series, p.team) >= 2) continue;
     p.until = w.year + yearsFor(w, p);
     free.delete(p.id);
     done.push({ s: p.series, t: p.team, id: p.id, score: scoreFor(p, p.series, p.team) });
