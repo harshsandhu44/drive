@@ -978,11 +978,11 @@ const SC_WAIT = 18;
 const SC_PICK = 60;
 const CATCH_V = 65;
 const SC_LOST = 2;
-// With the Safety Car in this lap the field opens up: every car runs SC_BUFFER m further back than
-// it follows, so the leader drops back from the Safety Car (F1 lets it, within ten car lengths) and
-// the queue stretches behind. The leader then decides when to go: a computer one, GO_BASE m
+// With the Safety Car in this lap the leader drops SC_BUFFER m further back from it than it follows
+// (F1 lets it, within ten car lengths); the rest stay bunched up behind, as in F1, where a restart
+// is a tight queue and not a stretched one. The leader then decides when to go: a computer one, GO_BASE m
 // before the line and GO_AGG more for each point of aggression, as it's down the pit lane.
-const SC_BUFFER = 20;
+const SC_BUFFER = 30;
 const GO_BASE = 60;
 const GO_AGG = 2.5;
 const SC_STOP = 0.45;
@@ -3482,9 +3482,11 @@ function neutralise(race: Race, dt: number) {
     if (!r.held || r.pit) continue;
     const m = r.p * LENGTH;
     let [gap, v] = lead ? [fwd(m, lead.p * LENGTH), lead.car.v] : [Infinity, 0];
+    // Only the leader, with the Safety Car ahead of it, drops back: the rest stay bunched up.
+    let toSc = !!lead;
     for (const o of rs) {
       const d = fwd(m, o.p * LENGTH);
-      if (o !== r && !o.pit && !o.unlap && d < gap) [gap, v] = [d, o.car.v];
+      if (o !== r && !o.pit && !o.unlap && d < gap) [gap, v, toSc] = [d, o.car.v, false];
     }
     // The leader, with the Safety Car in the lane, goes when it chooses: you when you're driving,
     // a computer car at its point before the line.
@@ -3495,7 +3497,7 @@ function neutralise(race: Race, dt: number) {
         : fwd(m, 0) < GO_BASE + GO_AGG * driver(race, r.id).aggression);
     const queued =
       lead || gap < 300
-        ? behind(v, gap - (n?.ending ? SC_BUFFER : 0), carGrip(race, r))
+        ? behind(v, gap - (n?.ending && toSc ? SC_BUFFER : 0), carGrip(race, r))
         : forming
           ? CATCH_V
           : go

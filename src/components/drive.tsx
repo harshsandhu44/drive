@@ -127,11 +127,11 @@ import {
   next as nextYear,
   offers as offersOf,
   playerOf,
-  summary,
   type Offer,
   type Series,
   type World,
 } from "@/world";
+import CareerStats from "@/components/career";
 
 // Your record per track. v2: Monza's real-length track; the v1 keys hold bests from the old short
 // one. ponytail: the old `-sectors-v2` keys are left in storage, unread.
@@ -2342,7 +2342,6 @@ export default function Drive() {
     if (playerOf(w)!.retired !== undefined) return saveCareer(null);
     startSeason(w, career);
   };
-  const careerSummary = world && playerOf(world)?.retired !== undefined ? summary(world) : null;
   const seasonOf = (c: Career) => (
     <Season
       series={c.series}
@@ -2370,6 +2369,7 @@ export default function Drive() {
           . You finished P{champs!.drivers.findIndex((r) => r.k === 0) + 1}.
         </p>
         {seasonOf(career)}
+        {(offseason?.world ?? world) && <CareerStats world={(offseason?.world ?? world)!} />}
         {offseason ? (
           <>
             <p className="disp mt-4 text-xl">Contract talks</p>
@@ -2427,36 +2427,7 @@ export default function Drive() {
       // A world career that's ended.
       <>
         <p className="disp text-xl">Retired</p>
-        <p className={`${label} mt-1`}>
-          At {careerSummary!.age}, after {careerSummary!.seasons}{" "}
-          {careerSummary!.seasons === 1 ? "season" : "seasons"}: {careerSummary!.titles}{" "}
-          {careerSummary!.titles === 1 ? "title" : "titles"}, {careerSummary!.wins} wins,{" "}
-          {careerSummary!.podiums} podiums, best finish P{careerSummary!.best}.
-        </p>
-        <table className="mt-3 w-full text-left text-sm tabular-nums">
-          <thead className={label}>
-            <tr>
-              <th>Year</th>
-              <th>Series</th>
-              <th>Team</th>
-              <th>Pos</th>
-              <th>Pts</th>
-              <th>Wins</th>
-            </tr>
-          </thead>
-          <tbody>
-            {careerSummary!.log.map((r) => (
-              <tr key={r.year}>
-                <td>{r.year}</td>
-                <td>{LEVELS[r.series].series}</td>
-                <td>{LEVELS[r.series].teams[r.team]}</td>
-                <td>P{r.rank}</td>
-                <td>{r.points}</td>
-                <td>{r.wins}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <CareerStats world={world} />
         <button
           type="button"
           autoFocus
@@ -3582,6 +3553,7 @@ export default function Drive() {
                               />
                             )}
                             {seasonOf(career)}
+                            {world && <CareerStats world={world} />}
                           </>
                         )}
                         {!inCareer && (

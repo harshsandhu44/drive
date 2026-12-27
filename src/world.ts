@@ -525,7 +525,8 @@ export function summary(w: World) {
     titles: w.history.filter((h) => h.champion === me.id).length,
     wins: sum("wins"),
     podiums: sum("podiums"),
-    best: Math.min(...w.log.map((r) => r.rank)),
+    points: w.log.reduce((n, r) => n + r.points, 0),
+    best: w.log.length ? Math.min(...w.log.map((r) => r.rank)) : 0,
     age: me.age,
     log: w.log,
   };

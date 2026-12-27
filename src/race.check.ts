@@ -1361,12 +1361,19 @@ const onTarmac = (r: Race["racers"][number]) =>
   const before = rank(rest);
   let spread = Infinity;
   let opened = 0;
+  let bunched = 0;
+  let frames = 0;
   run(race, 400, () => {
     if (race.sc?.caught && race.sc.run > LENGTH / 2) {
       const ds = rest.filter((r) => !r.pit).map((r) => r.dist);
       const each = (Math.max(...ds) - Math.min(...ds)) / (ds.length - 1);
       spread = Math.min(spread, each);
-      if (race.neutral?.ending) opened = Math.max(opened, each);
+      // The leader, with the Safety Car still ahead, drops back from it; the rest stay bunched up.
+      const lead = rest.filter((r) => !r.pit).sort((a, b) => b.dist - a.dist)[0]!;
+      if (race.neutral?.ending && race.sc && !race.sc.lane) {
+        opened = Math.max(opened, monza.ahead(lead.p * LENGTH, race.sc.p * LENGTH));
+        [bunched, frames] = [bunched + each, frames + 1];
+      }
     }
     return rest.every((r) => !r.held);
   });
@@ -1375,7 +1382,9 @@ const onTarmac = (r: Race["racers"][number]) =>
   console.log(`Safety Car: ${pitted.length} stopped under it, ${spread.toFixed(1)} m a car`);
   assert.deepEqual(kept(rank(rest)), kept(before), "nobody passes under the Safety Car");
   assert.ok(spread < 15, `the field closes up (${spread.toFixed(1)} m a car)`);
-  assert.ok(opened > spread + 10, `and opens a buffer once it's in (${opened.toFixed(1)} m a car)`);
+  assert.ok(opened > 25, `the leader drops back once it's in (${opened.toFixed(1)} m)`);
+  bunched /= Math.max(1, frames);
+  assert.ok(bunched < 15, `and the rest stay bunched up (${bunched.toFixed(1)} m a car)`);
   assert.ok(pitted.length > 0, "a cheap stop under the Safety Car is taken");
   assert.ok(race.neutral === null && !x.wreck, "the restart clears the wreck");
 }
