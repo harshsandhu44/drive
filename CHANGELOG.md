@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.1](https://github.com/harshsandhu44/drive/compare/v1.19.0...v1.19.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **drive:** keep a team to two drivers when you sign for it ([aabc849](https://github.com/harshsandhu44/drive/commit/aabc8491cfdc0b461d50e04836cae1eef6d74432))
+
 ## [1.19.0](https://github.com/harshsandhu44/drive/compare/v1.18.1...v1.19.0) (2026-12-27)
 
 
