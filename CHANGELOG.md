@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/harshsandhu44/drive/compare/v1.18.1...v1.19.0) (2026-12-27)
+
+
+### Features
+
+* **drive:** career stats panel, and keep the field bunched up for a Safety Car restart ([9b4da8a](https://github.com/harshsandhu44/drive/commit/9b4da8a76a251f6a2ac49d2c51833c500c22a5ab))
+
 ## [1.18.1](https://github.com/harshsandhu44/drive/compare/v1.18.0...v1.18.1) (2026-12-24)
 
 
