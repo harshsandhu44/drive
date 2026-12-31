@@ -11,6 +11,7 @@ import { IMOLA_DATA } from "./imola.ts";
 import { JEDDAH_DATA } from "./jeddah.ts";
 import { MADRID_DATA } from "./madrid.ts";
 import { SINGAPORE_DATA } from "./singapore.ts";
+import { SUZUKA_DATA } from "./suzuka.ts";
 import { AUSTIN_DATA } from "./austin.ts";
 import { BAHRAIN_DATA } from "./bahrain.ts";
 import { BARCELONA_DATA } from "./barcelona.ts";
@@ -818,6 +819,47 @@ export const TRACKS: TrackDef[] = [
     smooth: true,
   },
   {
+    id: "suzuka",
+    name: "Suzuka",
+    length: 5807,
+    laps: 53,
+    data: SUZUKA_DATA,
+    // By name, as at Suzuka; the lap crosses itself between Degner and the Hairpin, and again
+    // before 130R.
+    corners: [
+      { name: "First Turn", turnIn: 605, at: 670, boards: true },
+      { name: "Turn 2", turnIn: 730, at: 845, boards: false },
+      { name: "S Curve 1", turnIn: 1026, at: 1081, boards: false },
+      { name: "S Curve 2", turnIn: 1136, at: 1196, boards: false },
+      { name: "S Curve 3", turnIn: 1291, at: 1366, boards: false },
+      { name: "Gyaku", turnIn: 1436, at: 1566, boards: false },
+      { name: "Dunlop", turnIn: 1656, at: 1691, boards: false },
+      { name: "Degner 1", turnIn: 2231, at: 2256, boards: true },
+      { name: "Degner 2", turnIn: 2386, at: 2421, boards: false },
+      { name: "Hairpin", turnIn: 2837, at: 2882, boards: true },
+      { name: "200R", turnIn: 3097, at: 3167, boards: false },
+      { name: "Spoon", turnIn: 3732, at: 3928, boards: true },
+      { name: "130R", turnIn: 4908, at: 4938, boards: false },
+      { name: "Casio Chicane", turnIn: 5328, at: 5408, boards: true },
+      { name: "Final Turn", turnIn: 5458, at: 5513, boards: false },
+    ],
+    // The main straight, and the run to 130R.
+    zones: [
+      { detect: 5513, from: -150, to: 510 },
+      { detect: 3928, from: 4110, to: 4810 },
+    ],
+    // On the right, inside.
+    pit: { side: 1, in: -230, from: -150, to: 110, out: 290 },
+    stands: [...row(-10, -200, -110, -20, 70), ...corner(-1, 670)],
+    seed: 1962,
+    grip: 0.388,
+    stop: 0.148,
+    wear: 1.2,
+    wing: 3,
+    f1Edge: 1.28,
+    crossover: true,
+  },
+  {
     id: "jeddah",
     name: "Jeddah",
     length: 6174,
@@ -1037,6 +1079,7 @@ const built = new Map<string, Track>();
 export const CALENDAR = [
   "melbourne",
   "shanghai",
+  "suzuka",
   "bahrain",
   "jeddah",
   "miami",
