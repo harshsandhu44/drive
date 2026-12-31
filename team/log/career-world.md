@@ -1,0 +1,1 @@
+2026-12-31 | career-world | Ada (Engineer), Marple (QA) | bugs QA sent back: 4 (off-season panel year; repeated offers, already on main; one-driver F2 teams, already on main; three drivers in the player's new team) | user corrections: none | waste: the first QA pass missed the three-driver bug, so it took a third round
