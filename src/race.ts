@@ -2839,17 +2839,47 @@ export function evalFor(race: Race, c: Custom) {
   const now = race.t ? nowOf(race, r, firstChance(race, r), 1) : null;
   return evalPlan(race.laps, race.track, now, c, teamWater(race, 0, r.laps));
 }
-const listPlans = (race: Race, r: Racer, shapes: Map<string, Plan>) => {
-  const top = [...shapes.values()].sort((a, b) => a.cost - b.cost).slice(0, PLANS.length);
-  const mine = r.choice && shapes.get(r.choice.join());
-  if (mine && !top.includes(mine)) top[top.length - 1] = mine;
-  return top.map((p, k) => slotPlan(race, r, k) ?? p);
+// Your own plans in the slots you saved them, the engineer's cheapest of the other shapes in the
+// rest, `keep`'s among them. No shape twice, so a slot is left empty (a hole) when they run out.
+const fill = (shapes: Map<string, Plan>, own: (Plan | null)[], keep?: Tyre[] | null) => {
+  const out: Plan[] = [];
+  const used = new Set<string>();
+  const open: number[] = [];
+  for (let k = 0; k < PLANS.length; k++) {
+    const p = own[k];
+    if (p && !used.has(p.tyres.join())) {
+      out[k] = p;
+      used.add(p.tyres.join());
+    } else open.push(k);
+  }
+  const rest = [...shapes.values()]
+    .filter((p) => !used.has(p.tyres.join()))
+    .sort((a, b) => a.cost - b.cost);
+  const top = rest.slice(0, open.length);
+  const kept = keep && rest.find((p) => p.tyres.join() === keep.join());
+  if (kept && top.length && !top.includes(kept)) top[top.length - 1] = kept;
+  top.forEach((p, i) => (out[open[i]!] = p));
+  return out;
+};
+const listPlans = (race: Race, r: Racer, shapes: Map<string, Plan>) =>
+  fill(
+    shapes,
+    [0, 1, 2].map((k) => slotPlan(race, r, k)),
+    r.choice,
+  );
+// Why plan `c` can't be saved in slot `k`: another of your own plans, in `own`, runs its tyres.
+export const clash = (own: (Custom | null)[], k: number, c: Custom) => {
+  const i = own.findIndex((o, i) => i !== k && o?.tyres.join() === c.tyres.join());
+  return i < 0 ? null : `Plan ${planName(i)} already runs those tyres`;
 };
 export const planName = (k: number) => PLANS[k]!;
 // Seconds plan `p` gives away to the best of your options.
-export const planLoss = (race: Race, p: Plan) =>
-  ((p.cost - (race.racers.find((r) => r.id === 0)!.options[0]?.cost ?? p.cost)) * lapMs(race)) /
-  1000;
+export const planLoss = (race: Race, p: Plan) => {
+  const { options } = race.racers.find((r) => r.id === 0)!;
+  // (reduce skips an empty slot.)
+  const best = options.reduce((min, o) => Math.min(min, o.cost), p.cost);
+  return ((p.cost - best) * lapMs(race)) / 1000;
+};
 // How much of a lap your chosen plan may give away before the wall suggests another.
 const SWITCH = 0.08;
 // Which plan your car runs: the one you chose while it's close to the best, else the team asks
@@ -2868,7 +2898,7 @@ function weigh(race: Race, r: Racer, shapes: Map<string, Plan>, best: Plan) {
     return best;
   }
   if (r.offer?.tyres.join() !== best.tyres.join()) {
-    const k = r.options.findIndex((p) => p.tyres.join() === best.tyres.join());
+    const k = r.options.findIndex((p) => p?.tyres.join() === best.tyres.join());
     radio(race, pick(LINES.suggest(planName(Math.max(0, k)))), false, true);
   }
   r.offer = best;
@@ -2909,14 +2939,11 @@ export function gridPlans(
     },
     water,
   );
-  return [...shapes.values()]
-    .sort((a, b) => a.cost - b.cost)
-    .slice(0, PLANS.length)
-    .map((p, k) => {
-      const c = slots[k];
-      const res = c && evalPlan(laps, track, null, c, water);
-      return res && "plan" in res ? res.plan : p;
-    });
+  const own = slots.map((c) => {
+    const res = c && evalPlan(laps, track, null, c, water);
+    return res && "plan" in res ? res.plan : null;
+  });
+  return fill(shapes, own);
 }
 // A plan's projected race time in ms, from its cost and a lap's.
 export const planTime = (race: Pick<Race, "fastest" | "track">, p: Plan) => p.cost * lapMs(race);
@@ -2928,10 +2955,15 @@ export function editSlot(race: Race, k: number, c: Custom | null) {
   if (c) {
     const res = evalFor(race, c);
     if ("why" in res) return res.why;
+    const own = [0, 1, 2].map((i) => slotPlan(race, r, i));
+    const why = clash(own, k, c);
+    if (why) return why;
   }
+  // Saving your own version of the plan you're on puts you on it.
+  const on = r.slot === k || (c && r.choice?.join() === c.tyres.join());
   r.slots[k] = c;
   planOptions(race);
-  if (r.slot === k) {
+  if (on) {
     if (c) choosePlan(race, k);
     else [r.slot, r.custom] = [-1, null];
   }

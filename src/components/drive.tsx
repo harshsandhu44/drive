@@ -29,6 +29,7 @@ import {
   CARS,
   CHATTER,
   choosePlan,
+  clash,
   fitNext,
   gridPlans,
   planOptions,
@@ -1528,10 +1529,11 @@ export default function Drive() {
         const k =
           custom >= 0 && options[custom]?.custom && options[custom].tyres[0] === t
             ? custom
-            : options.findIndex((p) => p.tyres.join() === gridPlanRef.current);
+            : options.findIndex((p) => p?.tyres.join() === gridPlanRef.current);
         // Plan A shows as picked until you click another, so it's yours too: kept to, and the
         // team asks before leaving it.
-        choosePlan(race, Math.max(0, k));
+        // (findIndex: the first slot that isn't empty.)
+        choosePlan(race, k >= 0 ? k : options.findIndex(Boolean));
       }
       drawBoard();
       launch();
@@ -3737,12 +3739,19 @@ export default function Drive() {
                               on={
                                 gridSlot >= 0
                                   ? gridSlot
-                                  : Math.max(
-                                      0,
-                                      gridPlans(laps, built, tyre, rainNow, gridSlots).findIndex(
-                                        (p) => p.tyres.join() === gridPlan,
-                                      ),
-                                    )
+                                  : (() => {
+                                      const plans = gridPlans(
+                                        laps,
+                                        built,
+                                        tyre,
+                                        rainNow,
+                                        gridSlots,
+                                      );
+                                      const k = plans.findIndex(
+                                        (p) => p?.tyres.join() === gridPlan,
+                                      );
+                                      return k >= 0 ? k : plans.findIndex(Boolean);
+                                    })()
                               }
                               laps={laps}
                               from={0}
@@ -3760,6 +3769,12 @@ export default function Drive() {
                                 if (p.custom) setTyre(p.tyres[0]!);
                               }}
                               edit={(k, c) => {
+                                // (A plan this race can't run isn't shown, so doesn't count.)
+                                const own = gridSlots.map((o) =>
+                                  o && "plan" in evalPlan(laps, built, null, o, rainNow) ? o : null,
+                                );
+                                const why = c && clash(own, k, c);
+                                if (why) return why;
                                 const next = gridSlots.map((o, i) => (i === k ? c : o));
                                 setGridSlots(next);
                                 gridSlotsRef.current = next;
