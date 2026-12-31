@@ -984,7 +984,7 @@ export const TRACKS: TrackDef[] = [
     stop: 0.133,
     wear: 1.0,
     wing: 4,
-    f1Edge: 1.415,
+    f1Edge: 1.43,
     runoff: 4,
     setting: "strip",
     sky: "night",

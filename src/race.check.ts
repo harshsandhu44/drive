@@ -1106,6 +1106,11 @@ const POLE: Record<string, number> = {
   yasmarina: 85_480,
   monaco: 68_240,
   lusail: 85_160,
+  suzuka: 86_983,
+  jeddah: 87_294,
+  baku: 101_117,
+  singapore: 89_158,
+  imola: 74_704,
 };
 // The ladder carries to every track. A clean lap at your grip on the racing line stands in for
 // you: pro's front runner stays about as close to it as at Monza, so pro is as hard everywhere.
