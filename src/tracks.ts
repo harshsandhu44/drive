@@ -6,6 +6,7 @@
 // how hard each is on tyres, by eye from Pirelli's ratings: Lusail, Silverstone and Spa the
 // hardest, Monaco the easiest. The street circuits (Monaco, Las Vegas) have their walls close, so
 // their stands are nearer too.
+import { BAKU_DATA } from "./baku.ts";
 import { JEDDAH_DATA } from "./jeddah.ts";
 import { AUSTIN_DATA } from "./austin.ts";
 import { BAHRAIN_DATA } from "./bahrain.ts";
@@ -858,6 +859,48 @@ export const TRACKS: TrackDef[] = [
     sky: "night",
     smooth: true,
   },
+  {
+    id: "baku",
+    name: "Baku",
+    length: 6003,
+    laps: 51,
+    data: BAKU_DATA,
+    // Numbered, as at Baku; 8 to 12 are the climb past the Old City walls.
+    corners: [
+      { name: "Turn 1", turnIn: 180, at: 210, boards: true },
+      { name: "Turn 2", turnIn: 515, at: 550, boards: true },
+      { name: "Turn 3", turnIn: 1380, at: 1410, boards: true },
+      { name: "Turn 4", turnIn: 1600, at: 1635, boards: true },
+      { name: "Turn 5", turnIn: 1925, at: 1960, boards: false },
+      { name: "Turn 6", turnIn: 2000, at: 2025, boards: false },
+      { name: "Turn 7", turnIn: 2376, at: 2411, boards: true },
+      { name: "Turn 8", turnIn: 2591, at: 2606, boards: true },
+      { name: "Turn 9", turnIn: 2660, at: 2670, boards: false },
+      { name: "Turn 10", turnIn: 2695, at: 2715, boards: false },
+      { name: "Turn 11", turnIn: 2755, at: 2790, boards: false },
+      { name: "Turn 13", turnIn: 3605, at: 3621, boards: false },
+      { name: "Turn 14", turnIn: 3946, at: 3976, boards: true },
+      { name: "Turn 15", turnIn: 4171, at: 4181, boards: true },
+      { name: "Turn 16", turnIn: 4391, at: 4421, boards: false },
+    ],
+    // The main straight, and Turn 2 to Turn 3.
+    zones: [
+      { detect: 4421, from: -850, to: 140 },
+      { detect: 550, from: 620, to: 1330 },
+    ],
+    // On the inside, the left.
+    pit: { side: -1, in: -400, from: -300, to: 0, out: 100 },
+    stands: [...row(8, -200, -110, -20, 70), ...row(8, -390, -480)],
+    seed: 2016,
+    grip: 0.328,
+    stop: 0.142,
+    wear: 0.8,
+    wing: 2,
+    f1Edge: 1.14,
+    runoff: 3,
+    setting: "riviera",
+    smooth: true,
+  },
 ];
 
 // Each circuit is built the first time it's picked: the racing line, the speed profiles and the
@@ -879,6 +922,7 @@ export const CALENDAR = [
   "hungaroring",
   "zandvoort",
   "monza",
+  "baku",
   "portimao",
   "austin",
   "mexico",
