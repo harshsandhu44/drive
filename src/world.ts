@@ -22,9 +22,9 @@ const DNF = 0.07;
 const LOYAL = 7;
 // A team re-signs its expiring driver unless he's this far below the series' average worth, or he
 // walks (the odds of that). F1 teams are loyal: they drop only a driver who's very low, though the
-// four with the best cars want one well above it (a negative figure), so they get the better ones.
+// four with the best cars keep only one rated TOP_BAR above the average, so they get the better ones.
 const STAY_BELOW: Record<Series, number> = { amateur: 0, intermediate: 0, pro: 12 };
-const STAY_BELOW_TOP = -6;
+const TOP_BAR = 2;
 const WALK = 0.1;
 // Where age starts to take a rating, and where a driver may retire: the odds grow each year over.
 const PRIME = 35;
@@ -36,8 +36,9 @@ export const rulesIn = (year: number) => (((2026 - year) % 4) + 4) % 4;
 // the figures in `develop` are tuned by eye in world.check.ts.
 const HOME = [0.76, 0.94, 0.94, 0.94, 0.94, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3];
 const BACK = 0.25;
-// Cars closer together than this, best to worst, are an old save's: a new career's span nearly 1.
-const BUNCHED = 0.6;
+// F1's four leading teams less than this ahead of the next three, on average, are an old save's
+// bunched cars: a new career's are about 0.36 ahead.
+const BUNCHED = 0.2;
 
 export type Pilot = {
   id: number;
@@ -364,7 +365,9 @@ function rerate(w: World) {
   const me = playerOf(w);
   if (me) me.aware = me.pace;
   const cars = w.cars.pro;
-  if (Math.max(...cars) - Math.min(...cars) >= BUNCHED) return;
+  const mean = (from: number, to: number) =>
+    cars.slice(from, to).reduce((a, b) => a + b, 0) / (to - from);
+  if (mean(1, 5) - mean(5, 8) >= BUNCHED) return;
   const fresh = create(w.seed, "pro", 0).cars.pro;
   if (me?.series === "pro") {
     const better = cars.filter((c) => c > cars[me.team]!).length;
@@ -527,11 +530,14 @@ function market(w: World, rand: () => number) {
     .map((_, t) => t)
     .sort((a, b) => w.cars.pro[b]! - w.cars.pro[a]!)
     .slice(0, 4);
-  const below = (p: Pilot) =>
-    p.series === "pro" && best.includes(p.team) ? STAY_BELOW_TOP : STAY_BELOW[p.series];
+  // There it's his rating alone that counts: a quick car flatters his season.
+  const keeps = (p: Pilot) =>
+    p.series === "pro" && best.includes(p.team)
+      ? p.pace >= avgPace(w, p.series) + TOP_BAR
+      : value(p) >= avgPace(w, p.series) - STAY_BELOW[p.series];
   for (const p of live(w).sort((a, b) => value(b) - value(a))) {
     if (!free.has(p.id) || p.player || p.team < 0 || p.age > AGE_MAX[p.series]) continue;
-    if (value(p) < avgPace(w, p.series) - below(p) || rand() < WALK) continue;
+    if (!keeps(p) || rand() < WALK) continue;
     if (seated(p.series, p.team) >= 2) continue;
     p.until = w.year + yearsFor(w, p);
     free.delete(p.id);
