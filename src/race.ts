@@ -1291,11 +1291,14 @@ export function newRace(
     }
     return reads.get(team)!;
   };
-  const ai = roster.slice(1);
+  // Over the listed computer drivers' ratings, not this field's, so a career's ratings mean what
+  // they do in season 1; past either end counts as that end.
   const spread = (k: "pace" | "aware", id: number) => {
-    const xs = ai.map((d) => d[k]);
+    const xs = listed(lv)
+      .slice(1)
+      .map((d) => d[k]);
     const [lo, hi] = [Math.min(...xs), Math.max(...xs)];
-    return (drivers[id]![k] - lo) / (hi - lo || 1);
+    return Math.min(1, Math.max(0, (drivers[id]![k] - lo) / (hi - lo)));
   };
   const racers = roster.map((_, id): Racer => {
     // Too short a race for a stop (qualifying), and you, plan nothing here. You run the car as
@@ -1327,8 +1330,7 @@ export function newRace(
       pace:
         id === 0
           ? pace[0]
-          : (pace[1] + (pace[0] - pace[1]) * Math.min(1, Math.max(0, spread("pace", id)))) *
-            titled(drivers[id]!.titles),
+          : (pace[1] + (pace[0] - pace[1]) * spread("pace", id)) * titled(drivers[id]!.titles),
       stops: strat.at,
       plan: planned,
       pitting: false,

@@ -21,8 +21,10 @@ const DNF = 0.07;
 // A team keeps its driver over an equal one by this much.
 const LOYAL = 7;
 // A team re-signs its expiring driver unless he's this far below the series' average worth, or he
-// walks (the odds of that). F1 teams are loyal: they drop only a driver who's very low.
-const STAY_BELOW: Record<Series, number> = { amateur: 0, intermediate: 0, pro: 5 };
+// walks (the odds of that). F1 teams are loyal: they drop only a driver who's very low, though the
+// four with the best cars want one well above it (a negative figure), so they get the better ones.
+const STAY_BELOW: Record<Series, number> = { amateur: 0, intermediate: 0, pro: 12 };
+const STAY_BELOW_TOP = -6;
 const WALK = 0.1;
 // Where age starts to take a rating, and where a driver may retire: the odds grow each year over.
 const PRIME = 35;
@@ -34,6 +36,8 @@ export const rulesIn = (year: number) => (((2026 - year) % 4) + 4) % 4;
 // the figures in `develop` are tuned by eye in world.check.ts.
 const HOME = [0.76, 0.94, 0.94, 0.94, 0.94, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3];
 const BACK = 0.25;
+// Cars closer together than this, best to worst, are an old save's: a new career's span nearly 1.
+const BUNCHED = 0.6;
 
 export type Pilot = {
   id: number;
@@ -45,6 +49,8 @@ export type Pilot = {
   aggression: number;
   potential: number;
   titles: number;
+  // The most his rating grows to, on F1's scale; set the first time he's a year older.
+  cap?: number;
   // Where he drives (team -1: a free agent, without a seat), and the last year his contract covers.
   series: Series;
   team: number;
@@ -64,6 +70,8 @@ export type World = {
   cars: Record<Series, number[]>;
   // Each F1 team's development strength, on the cars' scale. Missing in older saves.
   dev?: number[];
+  // Its ratings are kept from inflating. Missing in older saves, which are corrected once.
+  rated?: true;
   history: { year: number; series: Series; champion: number }[];
   // Your seasons: where you drove, your place and points, and your wins and podiums.
   log: Season[];
@@ -228,6 +236,7 @@ export function create(seed: number, series: Series, team: number, year = 2026):
     cars: {} as World["cars"],
     history: [],
     log: [],
+    rated: true,
   };
   const newFace = {} as Record<Series, number>;
   for (const s of SERIES) {
@@ -313,16 +322,57 @@ function sim(w: World, s: Series, rand: () => number) {
   return pts;
 }
 
-// A driver a year on: the young come on as far as their potential takes them, the old decline.
+// The most a driver of this potential grows to, on F1's scale: few get near the top.
+const ceiling = (potential: number) => 68 + 30 * clamp((potential - 30) / 69, 0, 1) ** 4;
+
+// A driver a year on: the young come on as far as their potential takes them, the old decline. He
+// gains no more past his ceiling, or what he's already at.
 const evolve = (p: Pilot, rand: () => number) => {
   p.age++;
   const d =
     (p.age < 26 ? (26 - p.age) * 0.5 * (0.5 + p.potential / 99) : 0) -
     (p.age > PRIME ? (p.age - PRIME) * 0.9 : 0) +
     (rand() - 0.5) * 2;
-  p.pace = clamp(p.pace + d, 30, 99);
-  p.aware = clamp(p.aware + d, 30, 99);
+  // A series down is STEP worth more rating, as in the market.
+  const down = STEP * (idx("pro") - idx(p.series));
+  p.cap ??= Math.max(ceiling(p.potential), p.pace - down);
+  const gain = clamp(p.pace + d, 30, Math.max(p.pace, Math.min(99, p.cap + down))) - p.pace;
+  p.pace += gain;
+  p.aware = clamp(p.aware + gain, 30, 99);
 };
+
+// A save from before ratings were held: once, each series' ratings come down to its listed
+// drivers', in the same order, none going up, yours by the same scale as the rest; and bunched
+// cars spread out to a new career's, your team keeping its place in the order if that's better.
+function rerate(w: World) {
+  if (w.rated) return;
+  w.rated = true;
+  for (const s of SERIES)
+    for (const k of ["pace", "aware"] as const) {
+      const to = listed(s)
+        .slice(1)
+        .map((d) => d[k])
+        .sort((a, b) => a - b);
+      live(w)
+        .filter((p) => p.series === s)
+        .sort((a, b) => a[k] - b[k])
+        .forEach((p, i, all) => {
+          p[k] = Math.min(p[k], to[Math.round((i * (to.length - 1)) / (all.length - 1))]!);
+          delete p.cap;
+        });
+    }
+  const me = playerOf(w);
+  if (me) me.aware = me.pace;
+  const cars = w.cars.pro;
+  if (Math.max(...cars) - Math.min(...cars) >= BUNCHED) return;
+  const fresh = create(w.seed, "pro", 0).cars.pro;
+  if (me?.series === "pro") {
+    const better = cars.filter((c) => c > cars[me.team]!).length;
+    fresh[me.team] = Math.max(fresh[me.team]!, [...fresh].sort((a, b) => b - a)[better]!);
+  }
+  w.cars.pro = fresh;
+  w.dev = [...fresh];
+}
 
 // F1's cars for next year. Each team's development carries over, drifting back to its own level,
 // and the car follows it. Your results against what your car should manage develop your team's.
@@ -445,6 +495,7 @@ export function finish(w0: World, played?: Played) {
       w.cars[s] = w.cars[s].map((c) => clamp(0.9 * c + 0.05 + 0.1 * (rand() - 0.5), 0.3, 0.7));
   addTeams(w);
   oneCamara(w);
+  rerate(w);
   return { world: w, tables };
 }
 
@@ -471,9 +522,16 @@ function market(w: World, rand: () => number) {
   // First each team re-signs its own expiring drivers who are still up to it, bar the odd one who
   // walks: most stay put, as in life. The market below fills what's left.
   // The better first, and never past a team's two seats (yours, if you've signed there, is one).
+  // F1's four best cars ask more of a driver than the rest do, so they get the better ones.
+  const best = w.cars.pro
+    .map((_, t) => t)
+    .sort((a, b) => w.cars.pro[b]! - w.cars.pro[a]!)
+    .slice(0, 4);
+  const below = (p: Pilot) =>
+    p.series === "pro" && best.includes(p.team) ? STAY_BELOW_TOP : STAY_BELOW[p.series];
   for (const p of live(w).sort((a, b) => value(b) - value(a))) {
     if (!free.has(p.id) || p.player || p.team < 0 || p.age > AGE_MAX[p.series]) continue;
-    if (value(p) < avgPace(w, p.series) - STAY_BELOW[p.series] || rand() < WALK) continue;
+    if (value(p) < avgPace(w, p.series) - below(p) || rand() < WALK) continue;
     if (seated(p.series, p.team) >= 2) continue;
     p.until = w.year + yearsFor(w, p);
     free.delete(p.id);
