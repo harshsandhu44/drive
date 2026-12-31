@@ -8,6 +8,7 @@
 // their stands are nearer too.
 import { BAKU_DATA } from "./baku.ts";
 import { JEDDAH_DATA } from "./jeddah.ts";
+import { MADRID_DATA } from "./madrid.ts";
 import { SINGAPORE_DATA } from "./singapore.ts";
 import { AUSTIN_DATA } from "./austin.ts";
 import { BAHRAIN_DATA } from "./bahrain.ts";
@@ -946,6 +947,51 @@ export const TRACKS: TrackDef[] = [
     sky: "night",
     smooth: true,
   },
+  {
+    id: "madrid",
+    name: "Madrid",
+    length: 5416,
+    laps: 57,
+    data: MADRID_DATA,
+    // Numbered, by eye from the curvature; 12 is La Monumental, the banked sweep.
+    corners: [
+      { name: "Turn 1", turnIn: 150, at: 170, boards: true },
+      { name: "Turn 2", turnIn: 205, at: 230, boards: false },
+      { name: "Turn 5", turnIn: 1219, at: 1234, boards: true },
+      { name: "Turn 6", turnIn: 1269, at: 1284, boards: false },
+      { name: "Turn 7", turnIn: 1304, at: 1329, boards: false },
+      { name: "Turn 8", turnIn: 1674, at: 1709, boards: true },
+      { name: "Turn 9", turnIn: 1943, at: 1973, boards: false },
+      { name: "Turn 10", turnIn: 2043, at: 2098, boards: false },
+      { name: "Turn 12", turnIn: 2243, at: 2283, boards: false },
+      { name: "Turn 13", turnIn: 2993, at: 3028, boards: true },
+      { name: "Turn 14", turnIn: 3183, at: 3218, boards: false },
+      { name: "Turn 16", turnIn: 3697, at: 3732, boards: true },
+      { name: "Turn 17", turnIn: 3907, at: 3947, boards: false },
+      { name: "Turn 18", turnIn: 4097, at: 4162, boards: false },
+      { name: "Turn 19", turnIn: 4487, at: 4512, boards: true },
+      { name: "Turn 20", turnIn: 4547, at: 4572, boards: false },
+      { name: "Turn 21", turnIn: 4641, at: 4676, boards: false },
+      { name: "Turn 22", turnIn: 4946, at: 4981, boards: true },
+    ],
+    // The main straight, up to Turn 5 and down to Turn 13.
+    zones: [
+      { detect: 4981, from: -330, to: 100 },
+      { detect: 230, from: 600, to: 1150 },
+      { detect: 2283, from: 2700, to: 2940 },
+    ],
+    // On the right.
+    pit: { side: 1, in: -390, from: -300, to: -20, out: 60 },
+    stands: [...row(-10, -300, -210, -120, -30), ...row(-10, 40, 110)],
+    seed: 2026,
+    grip: 0.445,
+    stop: 0.125,
+    wear: 1.0,
+    wing: 4,
+    f1Edge: 1.24,
+    runoff: 6,
+    smooth: true,
+  },
 ];
 
 // Each circuit is built the first time it's picked: the racing line, the speed profiles and the
@@ -967,6 +1013,7 @@ export const CALENDAR = [
   "hungaroring",
   "zandvoort",
   "monza",
+  "madrid",
   "baku",
   "singapore",
   "portimao",
