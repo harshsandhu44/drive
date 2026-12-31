@@ -1,8 +1,11 @@
 // A career season's numbers from its rounds: points by round, head-to-heads, a driver's season,
 // who can still win the title and, where this round can decide it, what each result does.
-import { POINTS, REAL, SPRINT_POINTS, standings, type Round } from "./race.ts";
+import { POINTS, REAL, SPRINT_POINTS, standings, type Level, type Round } from "./race.ts";
 
 export const pointsOf = (sprints: boolean) => (sprints ? SPRINT_POINTS : POINTS);
+// Whether a season's lineup still seats the field at level `lv`: a finished one's doesn't for
+// another series, whose roster may be shorter.
+export const keepsSeats = (live: boolean, series: Level, lv: Level) => live || series === lv;
 // The cars in a season, from its first round.
 const fieldOf = (rounds: Round[]) => rounds[0]?.order.length ?? REAL.length;
 // A driver's place in a round (0 for the winner), or null out of the race or disqualified.

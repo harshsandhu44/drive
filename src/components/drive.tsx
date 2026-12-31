@@ -122,7 +122,7 @@ import { KERB_R, TOP, fmt, gear } from "@/track";
 import { CALENDAR, FIRST_CALENDAR, TRACKS, getTrack } from "@/tracks";
 import { Season, TitleScenarios } from "@/components/season";
 import { Strategy } from "@/components/strategy";
-import { champion, decidable } from "@/season";
+import { champion, decidable, keepsSeats } from "@/season";
 import {
   create as createWorld,
   finish as finishYear,
@@ -470,7 +470,9 @@ const unqualifiedOn = (grid: number[]) => grid === gridOf(grid.length);
 // Who drives each car in the next session: the season's lineup in a career, otherwise the pick
 // for the level.
 const seatsFor = (on: boolean, c: Career | null, lv: Level, ps: Partial<Record<Level, Pick>>) =>
-  on && c ? (c.seats ?? REAL) : seatsOf(ps[lv] ?? AS_LISTED, lv);
+  on && c && keepsSeats(live(c), c.series, lv)
+    ? (c.seats ?? REAL)
+    : seatsOf(ps[lv] ?? AS_LISTED, lv);
 // A career world's drivers and cars stand in for the series' listed ones while its season `c` is
 // on. A race is built from them as they are then, so set them before asking for one.
 const standIn = (c: Career | null, w: World | null) => {

@@ -442,12 +442,14 @@ export async function createScene(host: HTMLElement, C: Colors, flat: boolean, t
   const bandGeo = new THREE.PlaneGeometry(GARAGE.w, 0.6);
   const garages = BOXES.map((b) => {
     const rot = yaw(Math.cos(b.h), Math.sin(b.h));
+    const meshes: THREE.Mesh[] = [];
     const put = (m: THREE.Mesh, out: number, y: number) => {
       const [x, z] = at(b, 0, out);
       m.position.set(x, y, z);
       m.rotation.y = rot;
       m.castShadow = m.receiveShadow = true;
       scene.add(m);
+      meshes.push(m);
     };
     const band = new THREE.MeshStandardMaterial({
       color: C.accent,
@@ -458,7 +460,7 @@ export async function createScene(host: HTMLElement, C: Colors, flat: boolean, t
     put(new THREE.Mesh(doorGeo, door), GARAGE.front - 0.05, 2);
     put(new THREE.Mesh(bandGeo, band), GARAGE.front - 0.05, 4.5);
     const [x, y] = at(b, 0, GARAGE.front + GARAGE.d / 2);
-    return { x, y, h: b.h, band };
+    return { x, y, h: b.h, band, meshes };
   });
   // The barrier behind the lane runs through the garages; they stand in for it on screen.
   const inGarage = (x: number, y: number) =>
@@ -1331,7 +1333,10 @@ export async function createScene(host: HTMLElement, C: Colors, flat: boolean, t
         m.visible = k < teams.length;
         m.color.set(teams[k] ?? C.chrome);
       });
-      garages.forEach((g, k) => g.band.color.set(teams[k] ?? C.chrome));
+      garages.forEach((g, k) => {
+        g.meshes.forEach((m) => (m.visible = k < teams.length));
+        g.band.color.set(teams[k] ?? C.chrome);
+      });
       const c = new THREE.Color();
       for (let i = 0; i < crewBody.count; i++)
         crewBody.setColorAt(i, c.set(teams[Math.floor(i / SLOTS.length)] ?? C.chrome));

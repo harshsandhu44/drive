@@ -1,7 +1,16 @@
 // Self-check for a season's numbers. Run: node src/season.check.ts
 import assert from "node:assert/strict";
 import { LEVELS, REAL, formOf, type Round } from "./race.ts";
-import { champion, decidable, h2h, outlook, progression, scenarios, season } from "./season.ts";
+import {
+  champion,
+  decidable,
+  h2h,
+  keepsSeats,
+  outlook,
+  progression,
+  scenarios,
+  season,
+} from "./season.ts";
 
 // A round finishing in `first` then everyone else by id, with `none` out.
 const round = (first: number[], none: number[] = []): Round => ({
@@ -98,4 +107,5 @@ assert.equal(tie, 2, "2 and 3 tied on points and places: the lower index first")
   const order = [...Array(24).keys()];
   assert.equal(progression([{ order, none: [] }], false).length, 24);
 }
+assert.ok(!keepsSeats(false, "pro", "intermediate"), "a finished F1 season's seats stay in F1");
 console.log("season: ok");
