@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.20.0](https://github.com/harshsandhu44/drive/compare/v1.19.1...v1.20.0) (2026-12-31)
+
+
+### Features
+
+* **drive:** later retirements, loyal teams and multi-year car development in career mode ([#12](https://github.com/harshsandhu44/drive/issues/12)) ([36dbdd0](https://github.com/harshsandhu44/drive/commit/36dbdd0b216c9fb34aefbfe377929c88f99dbc58))
+
+
+### Bug Fixes
+
+* **drive:** no repeated strategy options, one button per slot ([#11](https://github.com/harshsandhu44/drive/issues/11)) ([b4f2614](https://github.com/harshsandhu44/drive/commit/b4f261490172161277449fe676d28f8a9c3aa5bc))
+
 ## [1.19.1](https://github.com/harshsandhu44/drive/compare/v1.19.0...v1.19.1) (2026-12-27)
 
 
