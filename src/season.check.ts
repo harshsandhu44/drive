@@ -1,6 +1,6 @@
 // Self-check for a season's numbers. Run: node src/season.check.ts
 import assert from "node:assert/strict";
-import { LEVELS, REAL, formOf, type Round } from "./race.ts";
+import { LEVELS, REAL, formOf, standings, type Round } from "./race.ts";
 import {
   champion,
   decidable,
@@ -10,6 +10,8 @@ import {
   progression,
   scenarios,
   season,
+  sprintRoundsOf,
+  weekendOf,
 } from "./season.ts";
 
 // A round finishing in `first` then everyone else by id, with `none` out.
@@ -108,4 +110,68 @@ assert.equal(tie, 2, "2 and 3 tied on points and places: the lower index first")
   assert.equal(progression([{ order, none: [] }], false).length, 24);
 }
 assert.ok(!keepsSeats(false, "pro", "intermediate"), "a finished F1 season's seats stay in F1");
+// Sprint weekends: which rounds, and where a season stands on them.
+{
+  const cal = ["melbourne", "shanghai", "monza", "miami"];
+  assert.deepEqual(sprintRoundsOf("pro", false, cal), ["shanghai", "miami"]);
+  assert.deepEqual(sprintRoundsOf("pro", true, cal), [], "not in a sprint-distance season");
+  assert.deepEqual(sprintRoundsOf("intermediate", false, cal), [], "F1 only");
+  const rounds = sprintRoundsOf("pro", false, cal);
+  assert.deepEqual(weekendOf(rounds, cal, 1), { pending: undefined, next: true, ahead: 2 });
+  const won = round([0]);
+  assert.deepEqual(weekendOf(rounds, cal, 1, won), { pending: won, next: false, ahead: 1 });
+  assert.deepEqual(weekendOf(rounds, cal, 2), { pending: undefined, next: false, ahead: 1 });
+  assert.equal(weekendOf(undefined, cal, 1).next, false, "a season saved before has none");
+
+  // A sprint won by 0, pending or stored, counts once, for drivers and teams, and not as a win.
+  const race = round([2, 3]);
+  const stored = [{ ...race, sprint: won }];
+  for (const [list, pending] of [
+    [[race], won],
+    [stored, undefined],
+  ] as const) {
+    const all = standings([...list], false, REAL.length, pending);
+    assert.equal(all.drivers.find((r) => r.k === 0)!.points, 15 + 8);
+    assert.equal(all.teams.find((r) => r.k === 0)!.points, 15 + 8 + 12 + 7);
+    assert.equal(all.drivers.find((r) => r.k === 0)!.places[0], 0, "no countback from a sprint");
+    assert.equal(season([...list], 0, false, pending).points, 23);
+    assert.equal(season([...list], 0, false, pending).wins, 0);
+    assert.equal(season([...list], 0, false, pending).podiums, 1);
+    assert.equal(progression([...list], false, pending)[0]!.at(-1), 23);
+    assert.equal(h2h([...list], 0, 1, false, pending).a.points, 23);
+  }
+  assert.equal(standings([], false, REAL.length, won).drivers[0]!.points, 8, "before round one");
+  assert.equal(progression([], false, won)[0]!.at(-1), 8);
+  // Without sprints, as before.
+  assert.deepEqual(weekendOf([], cal, 1), { pending: undefined, next: false, ahead: 0 });
+  assert.deepEqual(
+    outlook(two, false, 1, undefined, weekendOf([], cal, 2)),
+    outlook(two, false, 1),
+  );
+
+  // Two races won by 0 to none for 1: 50 to 0. One weekend left, a sprint one: 33 to come.
+  const lead = [round([0]), round([0])].map((r) => ({ ...r, none: [1] }));
+  const rest = (first: number[]) => round(first, [0]);
+  const finale = { next: true, ahead: 1 };
+  const at = standings(lead, false).drivers;
+  const gap = at[0]!.points - at[1]!.points;
+  assert.equal(gap, 20);
+  assert.equal(champion(lead, rest([at[1]!.k]), false, 1, finale), null, "the race is to come");
+  assert.ok(decidable(lead, false, 1, finale), "20 + 8 is past the race's 25");
+  // A lead past 25 after the sprint is out of reach of the race.
+  const many = [...Array(3)].map(() => round([0, 5]));
+  const clear = champion(many, round([0]), false, 1, finale);
+  assert.equal(clear, 0, "21 ahead and a sprint win: 29, past a race's 25");
+  assert.equal(champion(many, round([5]), false, 1, finale), null, "14 ahead: still open");
+  // The race after it ends it whatever the gap.
+  assert.equal(champion(many, round([5]), false, 1, { pending: round([5]), ahead: 0 }), 0);
+  // With a sprint still to come later, a lead a race's points can't reach isn't enough.
+  const big = [...Array(4)].map(() => round([0, 5]));
+  assert.equal(champion(big, round([0, 5]), false, 2), 0, "35 ahead, 25 to come");
+  assert.equal(champion(big, round([0, 5]), false, 2, { ahead: 1 }), 0, "35 ahead, 33 to come");
+  assert.equal(champion(big, round([5, 0]), false, 2, { ahead: 1 }), null, "21 ahead, 33 to come");
+  assert.equal(outlook(big, false, 1, undefined, finale)[0]!.max, 100 + 25 + 8);
+  // The sprint's scenarios score to eighth.
+  assert.equal(scenarios(many, 0, false, 1, undefined, finale).length, 8);
+}
 console.log("season: ok");

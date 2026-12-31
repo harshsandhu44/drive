@@ -67,6 +67,7 @@ import {
   qualiOrder,
   results,
   sprint,
+  SPRINT,
   stintLaps,
   teamDriving,
   toggleAuto,
@@ -122,7 +123,7 @@ import { KERB_R, TOP, fmt, gear } from "@/track";
 import { CALENDAR, FIRST_CALENDAR, TRACKS, getTrack } from "@/tracks";
 import { Season, TitleScenarios } from "@/components/season";
 import { Strategy } from "@/components/strategy";
-import { champion, decidable, keepsSeats } from "@/season";
+import { champion, decidable, keepsSeats, pointsOf, sprintRoundsOf, weekendOf } from "@/season";
 import {
   create as createWorld,
   finish as finishYear,
@@ -344,7 +345,7 @@ const RULES: [string, string][] = [
   ],
   [
     "Career",
-    `A season with your team (BMW, or any other: you take the seat of one of its drivers, who goes to BMW) in one series, ${CALENDAR.length} rounds from ${trackName(CALENDAR[0]!)} to ${trackName(CALENDAR.at(-1)!)}, at the distance, qualifying and lineup you pick when it starts: the real one or everyone else shuffled into a random seat, and any driver as your teammate, swapping seats with the one you had. Drivers bring their ratings; the cars stay with their teams. Points as in F1 (the sprint's in a sprint season) for drivers and teams, ties split on countback. Qualify or not, race, or simulate either: the team drives your car at your level's pace. Restart any session; quit a race and it's a retirement. The season's saved as you go. Its tabs show every round's results, you against your teammate or any two drivers, your season, points round by round and who can still win the title; where a round can decide it, what each result does, and in the race, the title as it stands.`,
+    `A season with your team (BMW, or any other: you take the seat of one of its drivers, who goes to BMW) in one series, ${CALENDAR.length} rounds from ${trackName(CALENDAR[0]!)} to ${trackName(CALENDAR.at(-1)!)}, at the distance, qualifying and lineup you pick when it starts: the real one or everyone else shuffled into a random seat, and any driver as your teammate, swapping seats with the one you had. Drivers bring their ratings; the cars stay with their teams. Points as in F1 (the sprint's in a sprint season) for drivers and teams, ties split on countback. In a new F1 season longer than sprint distance, Shanghai, Miami, Montreal, Silverstone, Zandvoort and Singapore are sprint weekends: sprint qualifying, a five-lap sprint paying 8 down to 1, qualifying, then the race. Wins, podiums and countback are the races' alone. Qualify or not, race, or simulate either: the team drives your car at your level's pace. Restart any session; quit a race and it's a retirement. The season's saved as you go. Its tabs show every round's results, you against your teammate or any two drivers, your season, points round by round and who can still win the title; where a round can decide it, what each result does, and in the race, the title as it stands.`,
   ],
   [
     "Track limits",
@@ -399,6 +400,8 @@ type Result = {
   table: (ReturnType<typeof results>[number] & { sectors?: number[]; drop?: number })[];
   // A career round's points scale (F1's by default).
   points?: number[];
+  // A sprint weekend's sprint qualifying or sprint.
+  weekendSprint?: boolean;
   // Full qualifying: the segment (0 for Q1), how many go through, and whether another follows.
   seg?: number;
   cut?: number;
@@ -457,6 +460,10 @@ type Career = {
   seats?: number[];
   // A season of a career world (see world.ts): when it's over the contract talks follow.
   world?: boolean;
+  // The calendar's sprint weekends (none if saved before seasons had them), and the current one's
+  // sprint until its race is run.
+  sprintRounds?: string[];
+  sprint?: Round;
 };
 const WORLD = "drive-world";
 // A lineup pick: everyone else dealt a seat (null for the real lineup), and your teammate, both as
@@ -485,8 +492,18 @@ const standIn = (c: Career | null, w: World | null) => {
     setCars(c.series, w.cars[c.series as Series]);
   }
 };
-const sprints = (c: Career) => DISTANCES[c.dist]!.share === 0;
+// A season of five-lap races.
+const short = (c: Career) => DISTANCES[c.dist]!.share === 0;
 const calOf = (c: Career) => c.calendar ?? FIRST_CALENDAR;
+const weekendIn = (c: Career) => weekendOf(c.sprintRounds, calOf(c), c.rounds.length, c.sprint);
+// Whether the next race is a weekend's sprint (`on`: in a season, not a single race), and its laps.
+const sprintNext = (on: boolean, c: Career | null) => on && !!c && !!weekendIn(c).next;
+const raceLapsOf = (
+  on: boolean,
+  c: Career | null,
+  dist: number,
+  track: Parameters<typeof lapsOf>[1],
+) => (sprintNext(on, c) ? SPRINT : lapsOf(DISTANCES[dist]!, track));
 const live = (c: Career | null) => !!c && c.rounds.length < calOf(c).length;
 // The rounds left in a season, this one included.
 const leftIn = (c: Career) => calOf(c).length - c.rounds.length;
@@ -779,7 +796,6 @@ export default function Drive() {
     const k: number = read(DIST, old[read(LAPS, 5)] ?? 0);
     return DISTANCES[k] ? k : 0;
   });
-  const laps = lapsOf(DISTANCES[dist]!, built);
   // The grid for the next race, as driver ids front to back: GRID (you last) until you qualify,
   // and back to it after the race or on a new track, field or distance.
   const [lineup, setLineup] = useState(GRID);
@@ -797,6 +813,10 @@ export default function Drive() {
   const tyresRef = useRef(tyres);
   tyresRef.current = tyres;
   const inCareerRef = useRef(inCareer);
+  const isSprint = sprintNext(inCareer, career);
+  const laps = raceLapsOf(inCareer, career, dist, built);
+  // Full qualifying's segments: SQ1 to SQ3 for a sprint.
+  const segName = isSprint ? "SQ" : "Q";
   const [setup, setSetup] = useState<Omit<Career, "rounds" | "calendar">>(() => ({
     series: "intermediate",
     dist: 0,
@@ -857,6 +877,13 @@ export default function Drive() {
   const gridSlotsRef = useRef(gridSlots);
   const gridSlotRef = useRef(-1);
   const gridPlanRef = useRef("");
+  const clearPlans = () => {
+    gridSlotsRef.current = [null, null, null];
+    [gridSlotRef.current, gridPlanRef.current] = [-1, ""];
+    setGridSlots(gridSlotsRef.current);
+    setGridSlot(-1);
+    setGridPlan("");
+  };
   const qualify = useRef<() => void>(() => {});
   const [full, setFull] = useState(() => careerNow()?.full ?? read(QUALI, false));
   const fullRef = useRef(full);
@@ -1358,6 +1385,15 @@ export default function Drive() {
     const seatsNow = () =>
       seatsFor(inCareerRef.current, careerRef.current, levelRef.current, picksRef.current);
     // Pro's form this round of a season.
+    const sprintNow = () => sprintNext(inCareerRef.current, careerRef.current);
+    const segNow = () => (sprintNow() ? "SQ" : "Q");
+    // Qualifying's radio, naming the sprint for what it is.
+    const qualiSays = (text: string) =>
+      sprintNow()
+        ? text
+            .replace("qualifying", "sprint qualifying")
+            .replace(/\brace\b/i, (w) => (w[0] === "R" ? "Sprint" : "sprint"))
+        : text;
     const formNow = () => {
       const c = careerRef.current;
       return inCareerRef.current && c?.seed !== undefined
@@ -1385,7 +1421,7 @@ export default function Drive() {
       return drawWeather(track.id, mode, (laps + (fullRef.current ? 15 : 1)) * lap);
     };
     const start = () => {
-      const raceLaps = lapsOf(DISTANCES[distRef.current]!, track);
+      const raceLaps = raceLapsOf(inCareerRef.current, careerRef.current, distRef.current, track);
       const unqualified = unqualifiedOn(lineupRef.current);
       const seated = seatsNow();
       race = newRace(
@@ -1617,7 +1653,7 @@ export default function Drive() {
       const me = race.racers[0]!;
       const pos = order.indexOf(0) + 1;
       posEl.current!.textContent = s.best[s.seg]![0] ? `P${pos}` : "–";
-      lapEl.current!.textContent = `Q${s.seg + 1} ${clock(s.left)}`;
+      lapEl.current!.textContent = `${segNow()}${s.seg + 1} ${clock(s.left)}`;
       const cut = cutsOf(race.racers.length)[s.seg];
       const last = cut && s.best[s.seg]![order[cut - 1]!];
       nearEl.current!.textContent = last ? `Cut P${cut} ${fmt(last)}` : "";
@@ -1651,17 +1687,21 @@ export default function Drive() {
         drop: done && !id ? s.drop : 0,
       }));
       const k = ids.indexOf(0);
-      const q = `Q${s.seg + 1}`;
+      const q = `${segNow()}${s.seg + 1}`;
       const text = done
-        ? qualiWord(k + 1, !!table[k]!.best, table.length)
+        ? qualiSays(qualiWord(k + 1, !!table[k]!.best, table.length))
         : k < cutsOf(race.racers.length)[s.seg]!
-          ? pick([`Through to Q${s.seg + 2}. P${k + 1}.`, `P${k + 1}, we're through. Next one.`])
+          ? pick([
+              `Through to ${segNow()}${s.seg + 2}. P${k + 1}.`,
+              `P${k + 1}, we're through. Next one.`,
+            ])
           : pick([`Out in ${q}. P${k + 1}.`, `P${k + 1}, that's ${q} done for us. Sorry.`]);
       race.msgs.push({ kind: "radio", id: 0, text });
       nextGrid = done ? ids : null;
       fast = 0;
       setResult({
         quali: true,
+        weekendSprint: sprintNow(),
         table,
         level: race.level,
         laps: 1,
@@ -1702,13 +1742,16 @@ export default function Drive() {
         !race.session &&
         inCareerRef.current &&
         live(c) &&
-        decidable(c!.rounds, sprints(c!), leftIn(c!));
+        decidable(c!.rounds, short(c!), leftIn(c!), weekendIn(c!));
       el.hidden = !on;
       if (!on) return;
       const left = leftIn(c!);
       const run = order(race).map((r) => r.id);
       const none = race.racers.filter((r) => r.out).map((r) => r.id);
-      const now = champion(c!.rounds, { order: run, none }, sprints(c!), left);
+      const weekend = weekendIn(c!);
+      const now = champion(c!.rounds, { order: run, none }, short(c!), left, weekend);
+      // Whether there's a session after this one.
+      const more = left > 1 || !!weekend.next;
       const code = now ? driver(race, now).code : "You";
       const text = `Title · ${now === null ? "open" : code}`;
       if (el.lastChild!.textContent !== text) el.lastChild!.textContent = text;
@@ -1719,8 +1762,8 @@ export default function Drive() {
           now === null
             ? "As it stands, the title fight goes on."
             : now
-              ? `As it stands, ${code} ${left > 1 ? "clinches the title" : "is champion"}.`
-              : `As it stands, you ${left > 1 ? "clinch the title" : "are champion"}!`;
+              ? `As it stands, ${code} ${more ? "clinches the title" : "is champion"}.`
+              : `As it stands, you ${more ? "clinch the title" : "are champion"}!`;
         race.msgs.push({ kind: "radio", id: 0, text: says });
       }
       [title, titleAt] = [now, race.t];
@@ -1851,10 +1894,11 @@ export default function Drive() {
             );
             nextGrid = table.map((r) => r.id);
             const k = table.findIndex((r) => !r.id);
-            const text = qualiWord(k + 1, !!table[k]!.best, table.length);
+            const text = qualiSays(qualiWord(k + 1, !!table[k]!.best, table.length));
             race.msgs.push({ kind: "radio", id: 0, text });
             setResult({
               quali: true,
+              weekendSprint: sprintNow(),
               table,
               level: race.level,
               laps: 1,
@@ -1893,7 +1937,13 @@ export default function Drive() {
         }
         if (race.done && !wasDone && !quali) {
           const table = results(race);
-          let text = raceWord(table);
+          const sprinting = sprintNow();
+          const me = table.find((r) => !r.id)!;
+          const place = table.indexOf(me) + 1;
+          let text =
+            sprinting && !me.out
+              ? `P${place} in the sprint${place === 1 ? ". You win it!" : place <= SPRINT_POINTS.length ? ", points in the bag." : ", no points."}`
+              : raceWord(table);
           // A career round: into the championship, and the engineer's word on it.
           const c = careerRef.current;
           let points: number[] | undefined;
@@ -1907,15 +1957,29 @@ export default function Drive() {
               fastest: race.fastest?.id ?? null,
               table,
             };
-            const next = { ...c!, rounds: [...c!.rounds, round] };
+            // A sprint waits on the season until its race takes it into the round, in one save.
+            const { sprint: pending, ...rest } = c!;
+            const next: Career = sprinting
+              ? { ...c!, sprint: round }
+              : {
+                  ...rest,
+                  rounds: [...c!.rounds, pending ? { ...round, sprint: pending } : round],
+                };
             saveCareer(next);
-            const { drivers } = standings(next.rounds, sprints(next));
+            // Your own strategies were drawn up for another distance.
+            if (sprinting || weekendIn(next).next) clearPlans();
+            const { drivers } = standings(
+              next.rounds,
+              short(next),
+              carsIn(next.seats ?? REAL),
+              next.sprint,
+            );
             const k = drivers.findIndex((r) => r.k === 0);
             const gap = k
               ? drivers[0]!.points - drivers[k]!.points
               : drivers[0]!.points - drivers[1]!.points;
             text = `${text} ${titleWord(k + 1, gap, !live(next))}`;
-            points = sprints(next) ? SPRINT_POINTS : POINTS;
+            points = sprinting ? SPRINT_POINTS : pointsOf(short(next));
           }
           race.msgs.push({ kind: "radio", id: 0, text });
           const { level, laps, fastest } = race;
@@ -1927,6 +1991,7 @@ export default function Drive() {
             fastest: fastest?.id ?? null,
             radio: text,
             points,
+            weekendSprint: sprinting,
             seats: race.seats,
           });
         }
@@ -2316,14 +2381,14 @@ export default function Drive() {
   };
   const shown = status === "ready" ? "" : "opacity-0";
   // The championships, in a career.
-  const champs = career && standings(career.rounds, sprints(career), carsIn(career.seats ?? REAL));
+  const champs = career && standings(career.rounds, short(career), carsIn(career.seats ?? REAL));
   // The world's year turned over once a world season's done: its tables and what teams offer you.
   const offseason = useMemo(() => {
     if (!career?.world || !world || live(career) || playerOf(world)?.retired !== undefined)
       return null;
     const { ids } = lineupOf(world);
     const points: Record<number, number> = {};
-    const rows = standings(career.rounds, sprints(career), ids.length).drivers;
+    const rows = standings(career.rounds, short(career), ids.length).drivers;
     for (const r of rows) points[ids[r.k]!] = r.points;
     const you = rows.find((r) => r.k === 0)!;
     const done = finishYear(world, {
@@ -2348,6 +2413,7 @@ export default function Drive() {
       seats,
       rounds: [],
       world: true,
+      sprintRounds: sprintRoundsOf(series, DISTANCES[c.dist]!.share === 0, calendar),
     };
     saveCareer(next);
     standIn(next, w);
@@ -2367,7 +2433,8 @@ export default function Drive() {
       seats={c.seats ?? REAL}
       rounds={c.rounds}
       calendar={calOf(c)}
-      sprints={sprints(c)}
+      short={short(c)}
+      weekend={weekendIn(c)}
       trackName={trackName}
     />
   );
@@ -2546,6 +2613,11 @@ export default function Drive() {
               seed: Math.floor(Math.random() * 2 ** 31),
               seats: seatsOf(setupPick, setup.series),
               rounds: [],
+              sprintRounds: sprintRoundsOf(
+                setup.series,
+                DISTANCES[setup.dist]!.share === 0,
+                calendar,
+              ),
             };
             saveCareer(c);
             enterRound(c, trackId);
@@ -3395,12 +3467,12 @@ export default function Drive() {
                 <p className={`disp text-xl ${timing.red ? "text-red" : ""}`}>
                   {timing.red
                     ? `Red flag · ${Math.ceil(timing.red / 1000)}`
-                    : `Q${timing.seg + 1} · ${clock(timing.left)}`}
+                    : `${segName}${timing.seg + 1} · ${clock(timing.left)}`}
                 </p>
                 <p className={label}>
                   {timing.through
                     ? `${timing.rows.length} cars, ${cutsOf(carsIn(seats))[timing.seg] ? `top ${cutsOf(carsIn(seats))[timing.seg]} through` : "pole"}`
-                    : `Out in Q${timing.seg}`}
+                    : `Out in ${segName}${timing.seg}`}
                 </p>
               </div>
               <ol className="mt-2 max-h-48 min-h-0 overflow-y-auto text-sm tabular-nums">
@@ -3542,6 +3614,17 @@ export default function Drive() {
                               {career.full ? ", full qualifying" : ""}. Grid P{slot}
                               {qualified ? ", qualified." : ": qualify for a better slot."}
                             </p>
+                            {career.sprintRounds?.includes(
+                              calOf(career)[career.rounds.length]!,
+                            ) && (
+                              <p className="mt-1 text-sm">
+                                <span className="font-semibold text-accent">Sprint weekend.</span>{" "}
+                                Next: {isSprint ? "the sprint" : "the race"}
+                                {qualified
+                                  ? "."
+                                  : `, after ${isSprint ? "sprint qualifying" : "qualifying"}.`}
+                              </p>
+                            )}
                             <ol className="mt-3 grid grid-cols-5 gap-1 md:grid-cols-10">
                               {calOf(career).map((id, k) => {
                                 const r = career.rounds[k];
@@ -3560,17 +3643,26 @@ export default function Drive() {
                                           ? "DNF"
                                           : `P${r.order.indexOf(0) + 1}`}
                                     </span>
+                                    {career.sprintRounds?.includes(id) && (
+                                      <span className="block text-[9px] text-accent">Sprint</span>
+                                    )}
                                   </li>
                                 );
                               })}
                             </ol>
-                            {decidable(career.rounds, sprints(career), leftIn(career)) && (
+                            {decidable(
+                              career.rounds,
+                              short(career),
+                              leftIn(career),
+                              weekendIn(career),
+                            ) && (
                               <TitleScenarios
                                 series={career.series}
                                 seats={career.seats ?? REAL}
                                 rounds={career.rounds}
-                                sprints={sprints(career)}
+                                short={short(career)}
                                 left={leftIn(career)}
+                                weekend={weekendIn(career)}
                               />
                             )}
                             {seasonOf(career)}
@@ -3880,7 +3972,7 @@ export default function Drive() {
                       onClick={() => proceed("simQuali", () => simulate.current(null))}
                       className="min-h-11 rounded-md px-4 text-sm ring-1 ring-paper/25 active:scale-[.98]"
                     >
-                      Sim qualifying
+                      Sim {isSprint && "sprint "}qualifying
                     </button>
                   )}
                   {inCareer && (
@@ -3889,7 +3981,7 @@ export default function Drive() {
                       onClick={() => proceed("simRace", () => simulate.current(tyre))}
                       className="min-h-11 rounded-md px-4 text-sm ring-1 ring-paper/25 active:scale-[.98]"
                     >
-                      Sim race
+                      Sim {isSprint ? "sprint" : "race"}
                     </button>
                   )}
                   {!qualified && (
@@ -3898,7 +3990,7 @@ export default function Drive() {
                       onClick={() => proceed("quali", () => qualify.current())}
                       className="min-h-11 rounded-md px-5 font-semibold ring-1 ring-paper/25 active:scale-[.98]"
                     >
-                      Qualify
+                      {isSprint ? "Sprint qualifying" : "Qualify"}
                     </button>
                   )}
                   <button
@@ -3907,7 +3999,7 @@ export default function Drive() {
                     onClick={() => proceed("race", () => go.current(tyre))}
                     className="min-h-11 rounded-md bg-paper px-6 font-semibold text-ink active:scale-[.98]"
                   >
-                    {menu ? "Continue" : inCareer ? "Race" : "Line up"}
+                    {menu ? "Continue" : isSprint ? "Sprint" : inCareer ? "Race" : "Line up"}
                   </button>
                 </div>
                 {!menu && (
@@ -3967,7 +4059,9 @@ export default function Drive() {
               >
                 {def.name} ·{" "}
                 {result.quali
-                  ? "Qualifying"
+                  ? result.weekendSprint
+                    ? "Sprint qualifying"
+                    : "Qualifying"
                   : sprint(result.laps)
                     ? "Sprint"
                     : `${result.laps} laps`}{" "}
@@ -3980,10 +4074,14 @@ export default function Drive() {
                 <div>
                   <p className="disp text-[28px] leading-none md:text-[36px]">
                     {result.next
-                      ? `Q${result.seg! + 1}`
+                      ? `${result.weekendSprint ? "SQ" : "Q"}${result.seg! + 1}`
                       : result.quali
-                        ? "Qualifying"
-                        : "Classification"}
+                        ? result.weekendSprint
+                          ? "Sprint qualifying"
+                          : "Qualifying"
+                        : result.weekendSprint
+                          ? "Sprint"
+                          : "Classification"}
                   </p>
                   <p className="mt-2 text-sm text-soft">
                     {result.quali ? "Your lap" : "Your fastest lap"}{" "}
@@ -4011,7 +4109,7 @@ export default function Drive() {
                   className="min-h-11 w-full rounded-md bg-paper px-6 font-semibold text-ink active:scale-[.98] md:w-auto"
                 >
                   {result.next
-                    ? `Continue to Q${result.seg! + 2}`
+                    ? `Continue to ${result.weekendSprint ? "SQ" : "Q"}${result.seg! + 2}`
                     : result.quali
                       ? "To the grid"
                       : inCareer
