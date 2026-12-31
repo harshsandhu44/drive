@@ -48,8 +48,8 @@ export const viewOf = (race: Race): View => {
       custom: !!p.custom,
     })),
     // The plan you're on: your choice, else whichever the car's plan matches.
-    on: options.findIndex((p) => same(p.tyres, me.choice ?? me.plan)),
-    offer: me.offer ? options.findIndex((p) => same(p.tyres, me.offer!.tyres)) : -1,
+    on: options.findIndex((p) => p && same(p.tyres, me.choice ?? me.plan)),
+    offer: me.offer ? options.findIndex((p) => p && same(p.tyres, me.offer!.tyres)) : -1,
     stop: me.stops.find((n) => n > me.laps) ?? null,
     log: race.log.slice(-5).reverse(),
   };
@@ -62,7 +62,7 @@ const key =
 export function Plans({ view, pick }: { view: View; pick: (k: number) => void }) {
   return view.plans.map((p, i) => (
     <button
-      key={p.tyres.join()}
+      key={planName(i)}
       type="button"
       aria-pressed={view.on === i}
       onClick={() => pick(i)}

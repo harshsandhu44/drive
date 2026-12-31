@@ -54,6 +54,9 @@ import {
   editSlot,
   evalPlan,
   fitNext,
+  gridPlans,
+  planLoss,
+  planOptions,
   reply,
   deployKw,
   nextSegment,
@@ -2374,6 +2377,65 @@ for (const [name, h, side] of [
   assert.equal(stoppedAt, 2, `it stops where you said (counter ${stoppedAt})`);
   assert.deepEqual(me.stints, ["medium", "hard"], "on the set you chose");
   assert.equal(me.stops.length, 0, "and no other stop is added");
+}
+
+// No two options run the same tyres, and your own plan stays in the slot you saved it in. A slot
+// is left empty when there are no other tyres to offer.
+{
+  const unique = (plans: { tyres: Tyre[] }[], where: string) => {
+    // (flatMap skips an empty slot.)
+    const keys = plans.flatMap((p) => [p.tyres.join()]);
+    assert.equal(new Set(keys).size, keys.length, `${where}: ${keys.join(" | ")}`);
+  };
+  for (const laps of [10, 30, 3]) {
+    const last = gridPlans(laps, monza, "soft").at(-1)!;
+    const c = { tyres: last.tyres, at: last.at };
+    for (const slots of [
+      [c, null, null],
+      [null, c, null],
+      [null, null, c],
+      [c, c, c],
+    ]) {
+      const k = slots.indexOf(c);
+      const where = `${laps} laps, slots ${slots.map((s) => (s ? 1 : 0)).join("")}`;
+      const grid = gridPlans(laps, monza, "soft", null, slots);
+      unique(grid, `grid, ${where}`);
+      assert.ok(grid[k]?.custom, `grid, ${where}: yours is where you saved it`);
+      const race = newRace(monza, GRID, seeded(5), "medium", "pro", laps);
+      const me = race.racers[0]!;
+      [me.tyre, me.stints, me.slots] = ["soft", ["soft"], slots.slice()];
+      const wall = planOptions(race);
+      unique(wall, `pit wall, ${where}`);
+      assert.ok(wall[k]?.custom, `pit wall, ${where}: yours is where you saved it`);
+      wall.forEach((p, i) => {
+        choosePlan(race, i);
+        assert.deepEqual([me.plan, me.stops], [p.tyres, p.at], `${where}: ${i} runs ${i}`);
+        assert.ok(planLoss(race, p) >= 0, `${where}: no plan beats the best`);
+      });
+    }
+  }
+  // Too short for a stop, there's one shape: saved in C, A and B are left empty.
+  const c = { tyres: ["soft" as const], at: [] };
+  assert.deepEqual(Object.keys(gridPlans(3, monza, "soft", null, [null, null, c])), ["2"]);
+  // Your tyres may match the engineer's, not another of your own plans.
+  const race = newRace(monza, GRID, seeded(5), "medium", "pro", 10);
+  const me = race.racers[0]!;
+  const eng = planOptions(race)[1]!;
+  choosePlan(race, 1);
+  assert.equal(editSlot(race, 0, { tyres: eng.tyres, at: eng.at }), null);
+  unique(me.options, "matching the engineer's");
+  assert.deepEqual(
+    [me.slot, me.plan],
+    [0, eng.tyres],
+    "you saved the plan you're on: you're on it",
+  );
+  assert.equal(
+    editSlot(race, 2, { tyres: eng.tyres, at: eng.at }),
+    "Plan A already runs those tyres",
+  );
+  const moved = { tyres: eng.tyres, at: eng.at.map((n) => n + 1) };
+  assert.equal(editSlot(race, 0, moved), null, "its own slot takes new stop laps");
+  assert.deepEqual(me.stops, moved.at);
 }
 
 console.log("race: ok");
