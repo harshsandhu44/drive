@@ -397,3 +397,24 @@ for (const series of SERIES)
       if (playerOf(w)!.retired !== undefined) break;
     }
   }
+
+// The offer's trial market and the real one can differ: whatever you sign for, the team still has
+// two drivers. These seeds once ended with three.
+for (const seed of [369, 492]) {
+  const w = finish(create(seed, "amateur", seed % 11)).world;
+  const me = playerOf(w)!;
+  [me.until, me.pace, me.last!.rank] = [w.year, 99, 1];
+  grid(next(w, offers(w)[0]), `seed ${seed} signed`);
+}
+// And over many careers, taking the highest offer each year with your contract up.
+for (let seed = 360; seed < 500; seed += 3) {
+  let w = create(seed, "amateur", seed % 11);
+  for (let y = 0; y < 6; y++) {
+    const { world } = finish(w);
+    const me = playerOf(world)!;
+    [me.until, me.pace, me.last!.rank] = [world.year, 99, 1];
+    w = next(world, offers(world)[0] ?? "retire");
+    if (playerOf(w)!.retired !== undefined) break;
+    grid(w, `seed ${seed} highest offer, year ${w.year}`);
+  }
+}

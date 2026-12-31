@@ -526,9 +526,17 @@ export function next(w0: World, choice?: Offer | "retire"): World {
   const w = structuredClone(w0);
   const you = playerOf(w);
   if (you && you.retired === undefined) {
-    if (choice && choice !== "retire")
+    if (choice && choice !== "retire") {
       [you.series, you.team, you.until] = [choice.series, choice.team, w.year + choice.years];
-    else if (choice === "retire" || you.until <= w.year) you.retired = w.year;
+      // The offer's trial market may have moved a contracted driver on where this one won't: if
+      // both are staying, the weaker makes way and is back on the market.
+      const out = racing(w)
+        .filter(
+          (p) => !p.player && p.series === you.series && p.team === you.team && p.until > w.year,
+        )
+        .sort((a, b) => value(b) - value(a))[1];
+      if (out) out.until = w.year;
+    } else if (choice === "retire" || you.until <= w.year) you.retired = w.year;
   }
   market(w, yearRng(w));
   w.year++;
