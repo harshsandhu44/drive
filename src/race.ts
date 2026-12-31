@@ -4062,15 +4062,20 @@ export type Round = {
   track?: string;
   fastest?: number | null;
   table?: ReturnType<typeof results>;
+  // A sprint weekend's sprint, run before this race.
+  sprint?: Round;
 };
 // The championships after `rounds`: drivers, and teams (by team index, its drivers' points
 // together), most points first, ties broken on countback (most wins, then seconds, and so on).
+// Sprints (`short` is a season of five-lap races) add points only, `pending` being the current
+// weekend's, before its race.
 export function standings(
   rounds: Round[],
-  sprints: boolean,
+  short: boolean,
   cars = rounds[0]?.order.length ?? REAL.length,
+  pending?: Round,
 ) {
-  const pts = sprints ? SPRINT_POINTS : POINTS;
+  const pts = short ? SPRINT_POINTS : POINTS;
   const table = (n: number, of: (id: number) => number) => {
     const rows = [...Array(n).keys()].map((k) => ({
       k,
@@ -4083,6 +4088,10 @@ export function standings(
         const row = rows[of(id)]!;
         row.points += pts[place] ?? 0;
         row.places[place]!++;
+      });
+    for (const s of [...rounds.map((r) => r.sprint), pending])
+      s?.order.forEach((id, place) => {
+        if (!s.none.includes(id)) rows[of(id)]!.points += SPRINT_POINTS[place] ?? 0;
       });
     const countback = (a: (typeof rows)[number], b: (typeof rows)[number]) =>
       a.places.reduce((d, _, i) => d || b.places[i]! - a.places[i]!, 0);
