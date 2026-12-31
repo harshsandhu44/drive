@@ -1,9 +1,20 @@
 // A career season on the grid screen, in tabs: the standings, every round's results, you against
 // your teammate, your season, the title's outlook, points round by round, and any two drivers.
 import { useState } from "react";
-import { carsIn, identity, seated, standings, type Level, type Round } from "@/race";
+import { SPRINT_POINTS, carsIn, identity, seated, standings, type Level, type Round } from "@/race";
 import { fmt } from "@/track";
-import { gridIn, h2h, outlook, placeIn, pointsOf, progression, scenarios, season } from "@/season";
+import {
+  gridIn,
+  h2h,
+  outlook,
+  placeIn,
+  pointsOf,
+  progression,
+  scenarios,
+  season,
+  sprintPoints,
+  type Weekend,
+} from "@/season";
 
 const label = "text-sm text-soft";
 const TABS = ["Standings", "Results", "Teammate", "Stats", "Projections", "Chart", "Compare"];
@@ -13,7 +24,9 @@ export type SeasonProps = {
   seats: number[];
   rounds: Round[];
   calendar: string[];
-  sprints: boolean;
+  // Five-lap races all season, scoring the sprint's points.
+  short: boolean;
+  weekend: Weekend;
   trackName: (id: string) => string;
 };
 
@@ -82,9 +95,9 @@ function List(props: {
   );
 }
 
-function Standings({ series, seats, rounds, sprints }: SeasonProps) {
+function Standings({ series, seats, rounds, short, weekend }: SeasonProps) {
   const who = identity(series, seats);
-  const { drivers, teams } = standings(rounds, sprints, carsIn(seats));
+  const { drivers, teams } = standings(rounds, short, carsIn(seats), weekend.pending);
   return (
     <div className="grid grid-cols-2 gap-3">
       <List
@@ -114,9 +127,11 @@ const cell = (r: Round, id: number) => {
 
 // Every driver's every round, in championship order: pole in bold, the fastest lap in purple. A
 // round's name opens its classification.
-function Results({ series, seats, rounds, calendar, sprints, trackName }: SeasonProps) {
+function Results({ series, seats, rounds, calendar, short, weekend, trackName }: SeasonProps) {
   const [open, setOpen] = useState<number | null>(null);
-  const { drivers } = standings(rounds, sprints, carsIn(seats));
+  const { drivers } = standings(rounds, short, carsIn(seats), weekend.pending);
+  const sprintOf = (k: number) => (k === rounds.length ? weekend.pending : rounds[k]?.sprint);
+  const run = (k: number) => !!(rounds[k] || sprintOf(k));
   return (
     <>
       <div className="max-h-64 overflow-auto">
@@ -128,9 +143,9 @@ function Results({ series, seats, rounds, calendar, sprints, trackName }: Season
                 <th key={k} className="px-0.5 font-normal">
                   <button
                     type="button"
-                    disabled={!rounds[k]}
+                    disabled={!run(k)}
                     onClick={() => setOpen(open === k ? null : k)}
-                    className={`min-h-6 w-8 rounded-sm ${open === k ? "bg-lamp text-paper" : ""} ${rounds[k] ? "underline decoration-dotted underline-offset-2" : ""}`}
+                    className={`min-h-6 w-8 rounded-sm ${open === k ? "bg-lamp text-paper" : ""} ${run(k) ? "underline decoration-dotted underline-offset-2" : ""}`}
                     title={trackName(id)}
                   >
                     {trackName(id).slice(0, 3)}
@@ -151,17 +166,24 @@ function Results({ series, seats, rounds, calendar, sprints, trackName }: Season
                 </td>
                 {calendar.map((_, k) => {
                   const r = rounds[k];
-                  if (!r) return <td key={k} />;
+                  const extra = sprintPoints(sprintOf(k), id) || "";
+                  if (!r)
+                    return (
+                      <td key={k} className="text-center">
+                        <sup className="text-accent">{extra}</sup>
+                      </td>
+                    );
                   const text = cell(r, id);
                   const pole = gridIn(r, id) === 0;
                   const scored =
-                    placeIn(r, id) !== null && placeIn(r, id)! < pointsOf(sprints).length;
+                    placeIn(r, id) !== null && placeIn(r, id)! < pointsOf(short).length;
                   return (
                     <td
                       key={k}
                       className={`text-center ${r.fastest === id ? "text-fl" : scored ? "text-paper" : "text-soft"} ${pole ? "font-bold underline" : ""}`}
                     >
                       {text}
+                      <sup className="text-accent no-underline">{extra}</sup>
                     </td>
                   );
                 })}
@@ -174,9 +196,29 @@ function Results({ series, seats, rounds, calendar, sprints, trackName }: Season
       <p className="mt-1 text-xs text-soft">
         <span className="font-bold underline">Bold</span> pole,{" "}
         <span className="text-fl">purple</span> fastest lap. A round&apos;s name opens it.
+        {(weekend.pending || rounds.some((r) => r.sprint)) && " Small figures are sprint points."}
       </p>
+      {open !== null && sprintOf(open) && (
+        <>
+          <p className={`${label} mt-2`}>Sprint</p>
+          <Classification
+            series={series}
+            seats={seats}
+            round={sprintOf(open)!}
+            pts={SPRINT_POINTS}
+          />
+        </>
+      )}
       {open !== null && rounds[open] && (
-        <Classification series={series} seats={seats} round={rounds[open]!} sprints={sprints} />
+        <>
+          {sprintOf(open) && <p className={`${label} mt-2`}>Race</p>}
+          <Classification
+            series={series}
+            seats={seats}
+            round={rounds[open]!}
+            pts={pointsOf(short)}
+          />
+        </>
       )}
     </>
   );
@@ -186,14 +228,13 @@ function Classification({
   series,
   seats,
   round,
-  sprints,
+  pts,
 }: {
   series: Level;
   seats: number[];
   round: Round;
-  sprints: boolean;
+  pts: number[];
 }) {
-  const pts = pointsOf(sprints);
   const lead = round.table?.[0]?.time ?? 0;
   const ids = round.table?.map((r) => r.id) ?? round.order;
   return (
@@ -242,12 +283,13 @@ function HeadToHead({
   series,
   seats,
   rounds,
-  sprints,
+  short,
+  weekend,
   a,
   b,
 }: SeasonProps & { a: number; b: number }) {
-  if (!rounds.length) return <p className={label}>No rounds yet.</p>;
-  const v = h2h(rounds, a, b, sprints);
+  if (!rounds.length && !weekend.pending) return <p className={label}>No rounds yet.</p>;
+  const v = h2h(rounds, a, b, short, weekend.pending);
   // Each line: its name, both values, and whether more (or less) is better.
   const lines: [string, number | null, number | null, boolean][] = [
     ["Qualifying", v.quali[0]!, v.quali[1]!, true],
@@ -297,10 +339,16 @@ function HeadToHead({
   );
 }
 
-function Stats({ rounds, calendar, sprints, trackName }: SeasonProps) {
-  if (!rounds.length) return <p className={label}>No rounds yet.</p>;
-  const s = season(rounds, 0, sprints);
-  const pts = pointsOf(sprints);
+function Stats({ rounds, calendar, short, weekend, trackName }: SeasonProps) {
+  if (!rounds.length && !weekend.pending) return <p className={label}>No rounds yet.</p>;
+  const s = season(rounds, 0, short, weekend.pending);
+  // Every session run, a weekend's sprint before its race.
+  const sprinted = (r: Round, k: number) => ({ r, k, pts: SPRINT_POINTS, tag: " · Sprint" });
+  const sessions = rounds.flatMap((r, k) => [
+    ...(r.sprint ? [sprinted(r.sprint, k)] : []),
+    { r, k, pts: pointsOf(short), tag: "" },
+  ]);
+  if (weekend.pending) sessions.push(sprinted(weekend.pending, rounds.length));
   const tiles: [string, string][] = [
     ["Points", String(s.points)],
     ["Wins", String(s.wins)],
@@ -322,12 +370,15 @@ function Stats({ rounds, calendar, sprints, trackName }: SeasonProps) {
         ))}
       </dl>
       <ol className="mt-2 max-h-40 overflow-y-auto text-xs tabular-nums">
-        {rounds.map((r, k) => {
+        {sessions.map(({ r, k, pts, tag }) => {
           const p = placeIn(r, 0);
           return (
-            <li key={k} className="flex gap-2 px-1 py-0.5">
+            <li key={`${k}${tag}`} className="flex gap-2 px-1 py-0.5">
               <span className="w-5 text-soft">{k + 1}</span>
-              <span className="truncate">{trackName(r.track ?? calendar[k]!)}</span>
+              <span className="truncate">
+                {trackName(r.track ?? calendar[k]!)}
+                {tag}
+              </span>
               <span className="ml-auto text-soft">
                 {gridIn(r, 0) !== null ? `from P${gridIn(r, 0)! + 1}` : ""}
               </span>
@@ -341,15 +392,16 @@ function Stats({ rounds, calendar, sprints, trackName }: SeasonProps) {
   );
 }
 
-function Projections({ series, seats, rounds, calendar, sprints }: SeasonProps) {
+function Projections({ series, seats, rounds, calendar, short, weekend }: SeasonProps) {
   const left = calendar.length - rounds.length;
-  const rows = outlook(rounds, sprints, left, carsIn(seats));
+  const rows = outlook(rounds, short, left, carsIn(seats), weekend);
+  const points = left * pointsOf(short)[0]! + (weekend.ahead ?? 0) * SPRINT_POINTS[0]!;
   const projected = rows.slice().sort((a, b) => b.projected - a.projected);
   return (
     <>
       <p className={label}>
         {left
-          ? `${left} round${left > 1 ? "s" : ""} and ${left * pointsOf(sprints)[0]!} points left. ${rows.filter((r) => r.alive).length} can still win it.`
+          ? `${left} round${left > 1 ? "s" : ""} and ${points} points left. ${rows.filter((r) => r.alive).length} can still win it.`
           : "The season's done."}
       </p>
       <table className="mt-1 w-full text-xs tabular-nums">
@@ -396,21 +448,29 @@ export function TitleScenarios(props: {
   series: Level;
   seats: number[];
   rounds: Round[];
-  sprints: boolean;
+  short: boolean;
   left: number;
+  weekend: Weekend;
 }) {
-  const { series, seats, rounds, sprints, left } = props;
-  const mine = scenarios(rounds, 0, sprints, left, carsIn(seats));
+  const { series, seats, rounds, short, left, weekend } = props;
+  const mine = scenarios(rounds, 0, short, left, carsIn(seats), weekend);
   const alive = mine.some((s) => s.can);
-  const who = alive ? 0 : standings(rounds, sprints, carsIn(seats)).drivers[0]!.k;
-  const list = alive ? mine : scenarios(rounds, who, sprints, left, carsIn(seats));
+  const who = alive ? 0 : standings(rounds, short, carsIn(seats), weekend.pending).drivers[0]!.k;
+  const list = alive ? mine : scenarios(rounds, who, short, left, carsIn(seats), weekend);
+  // Whether there's a session after the next one.
+  const more = left > 1 || !!weekend.next;
+  const scoring = (weekend.next ? SPRINT_POINTS : pointsOf(short)).length;
   const name = who ? codeOf(series, seats, who) : "You";
-  const verb = left > 1 ? (who ? "clinches" : "clinch") : who ? "is champion" : "are champion";
+  const verb = more ? (who ? "clinches" : "clinch") : who ? "is champion" : "are champion";
   const can = list.filter((s) => s.can);
   return (
     <div className="mt-3 rounded-sm p-2 ring-1 ring-accent">
       <p className="text-xs font-semibold tracking-wide text-accent uppercase">
-        {left > 1 ? "The title can be won here" : "Title decider"}
+        {weekend.next
+          ? "The title can be won in the sprint"
+          : more
+            ? "The title can be won here"
+            : "Title decider"}
       </p>
       {can.length ? (
         <ul className="mt-1 text-sm">
@@ -422,7 +482,7 @@ export function TitleScenarios(props: {
               {s.needs.length
                 ? ` if ${s.needs
                     .map((n) =>
-                      n.below >= pointsOf(sprints).length
+                      n.below >= scoring
                         ? `${codeOf(series, seats, n.rival)} doesn't score`
                         : `${codeOf(series, seats, n.rival)} is P${n.below + 1} or lower`,
                     )
@@ -434,7 +494,7 @@ export function TitleScenarios(props: {
         </ul>
       ) : (
         <p className="mt-1 text-sm">
-          {name} can&apos;t {left > 1 ? "clinch it" : "win it"} here.
+          {name} can&apos;t {more ? "clinch it" : "win it"} here.
         </p>
       )}
     </div>
@@ -442,10 +502,10 @@ export function TitleScenarios(props: {
 }
 
 // Points round by round: the top six, you and your teammate, teammates' second car dashed.
-function Chart({ series, seats, rounds, calendar, sprints }: SeasonProps) {
-  if (!rounds.length) return <p className={label}>No rounds yet.</p>;
-  const prog = progression(rounds, sprints);
-  const { drivers } = standings(rounds, sprints, carsIn(seats));
+function Chart({ series, seats, rounds, calendar, short, weekend }: SeasonProps) {
+  if (!rounds.length && !weekend.pending) return <p className={label}>No rounds yet.</p>;
+  const prog = progression(rounds, short, weekend.pending);
+  const { drivers } = standings(rounds, short, carsIn(seats), weekend.pending);
   const shown = [...new Set([...drivers.slice(0, 6).map((r) => r.k), 0, 1])];
   const top = Math.max(1, ...shown.map((id) => prog[id]!.at(-1)!));
   const [W, H, L, R, T, B] = [320, 160, 4, 34, 6, 14];
@@ -483,7 +543,7 @@ function Chart({ series, seats, rounds, calendar, sprints }: SeasonProps) {
               strokeLinejoin="round"
             />
             <text
-              x={x(rounds.length - 1) + 3}
+              x={x(prog[0]!.length - 1) + 3}
               y={at.get(id)}
               className={`text-[8px] ${id === 0 ? "fill-paper font-semibold" : "fill-soft"}`}
             >
@@ -498,7 +558,7 @@ function Chart({ series, seats, rounds, calendar, sprints }: SeasonProps) {
 
 function Compare(props: SeasonProps) {
   const { series, seats } = props;
-  const { drivers } = standings(props.rounds, props.sprints, carsIn(seats));
+  const { drivers } = standings(props.rounds, props.short, carsIn(seats), props.weekend.pending);
   const [a, setA] = useState(0);
   const [b, setB] = useState(drivers.find((r) => r.k !== 0)?.k ?? 1);
   const pick = (value: number, set: (n: number) => void, name: string) => (

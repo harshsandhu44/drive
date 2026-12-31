@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/harshsandhu44/drive/compare/v1.21.0...v1.22.0) (2026-12-31)
+
+
+### Features
+
+* **drive:** sprint weekends in F1 seasons ([#16](https://github.com/harshsandhu44/drive/issues/16)) ([2165972](https://github.com/harshsandhu44/drive/commit/21659729945e9ce38734b0bc057aa6959ddd3c3e))
+
 ## [1.21.0](https://github.com/harshsandhu44/drive/compare/v1.20.0...v1.21.0) (2026-12-31)
 
 
