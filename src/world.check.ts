@@ -1,7 +1,17 @@
 // Self-check for the career world: grids, seasons, retirements, promotions, contracts and offers.
 // Run: node src/world.check.ts
 import assert from "node:assert/strict";
-import { GRID, LEVELS, driver, newRace, setCars, setRoster, tick } from "./race.ts";
+import {
+  GRID,
+  LEVELS,
+  carsIn,
+  driver,
+  newRace,
+  setCars,
+  setRoster,
+  standings,
+  tick,
+} from "./race.ts";
 import { getTrack } from "./tracks.ts";
 import {
   SERIES,
@@ -33,8 +43,8 @@ const grid = (w: World, at: string) => {
   grid(w, "start");
   const me = playerOf(w)!;
   assert.deepEqual([me.series, me.team], ["amateur", 3], "you take the seat you picked");
-  assert.equal(live(w).length, 66, "three grids of twenty-two");
-  assert.equal(create(1, "pro", 0).pilots.filter((p) => p.series === "pro").length, 22);
+  assert.equal(live(w).length, 68, "three grids, F1's with two more");
+  assert.equal(create(1, "pro", 0).pilots.filter((p) => p.series === "pro").length, 24);
 }
 
 // Twenty seasons with the best offer taken each year.
@@ -68,7 +78,7 @@ const grid = (w: World, at: string) => {
   assert.equal(w.log.length, stats.years, "a season logged each year");
   const sm = summary(w);
   assert.equal(sm.seasons, w.log.length);
-  assert.ok(sm.best >= 1 && sm.best <= 22, "your best finish is a place on the grid");
+  assert.ok(sm.best >= 1 && sm.best <= 24, "your best finish is a place on the grid");
   console.log(
     `World: ${stats.years} years, ${stats.retired} retired, ${stats.up} up, ${stats.down} down, ${stats.moved} changed team, ${stats.f1Champs.size} F1 champions`,
   );
@@ -175,6 +185,33 @@ const grid = (w: World, at: string) => {
   );
   assert.deepEqual(offers(a), [], "with no offers once you've retired");
 }
+// A world saved before Cadillac (and, before 1.20, without development), its F1 season under way:
+// it finishes with 22 cars, and next year starts with 24 and one Câmara.
+for (const dev of [true, false]) {
+  const w = create(8, "pro", 2);
+  const gone = w.pilots.filter((p) => p.series === "pro" && p.team === 11);
+  w.pilots = w.pilots.filter((p) => !gone.includes(p));
+  w.cars.pro.length = 11;
+  if (dev) w.dev = [...w.cars.pro];
+  const twin = w.pilots.find((p) => p.code === "VAR")!;
+  [twin.code, twin.name] = ["CAM", "Rafael Câmara"];
+  const { seats, ids } = lineupOf(w);
+  assert.equal(seats.length, 23);
+  assert.equal(carsIn(seats), 22);
+  const order = [...Array(22).keys()];
+  const { drivers } = standings([{ order, none: [] }], false, carsIn(seats));
+  assert.equal(drivers.length, 22);
+  const points = Object.fromEntries(drivers.map((r) => [ids[r.k]!, r.points]));
+  const { world } = finish(w, { series: "pro", points });
+  const after = next(world, offers(world)[0]);
+  assert.equal(after.cars.pro.length, 12);
+  assert.equal(after.dev!.length, 12);
+  grid(after, "after Cadillac joins");
+  assert.equal(carsIn(lineupOf(after).seats), 24);
+  const camaras = live(after).filter((p) => p.name === "Rafael Câmara");
+  assert.equal(camaras.length, 1, "one Câmara");
+  grid(next(finish(after).world), "the year after");
+}
 // The lineup for the race engine: you in car 0, your team's other driver beside you, every pilot
 // once, and your team's number last.
 {
@@ -185,13 +222,14 @@ const grid = (w: World, at: string) => {
   ] as const) {
     const w = create(2, series, team);
     const { seats, drivers, ids } = lineupOf(w);
-    assert.equal(drivers.length, 22);
-    assert.equal(seats.length, 23, "a seat for each car, then your team");
-    assert.equal(seats[22], team);
+    const n = series === "pro" ? 24 : 22;
+    assert.equal(drivers.length, n);
+    assert.equal(seats.length, n + 1, "a seat for each car, then your team");
+    assert.equal(seats[n], team);
     assert.equal(seats[0], 0, "you're car 0");
     assert.equal(ids[0], playerOf(w)!.id);
-    assert.equal(new Set(seats.slice(0, 22)).size, 22, "every driver once");
-    assert.equal(new Set(ids).size, 22);
+    assert.equal(new Set(seats.slice(0, n)).size, n, "every driver once");
+    assert.equal(new Set(ids).size, n);
     const mate = w.pilots.find((p) => p.id === ids[1])!;
     assert.deepEqual([mate.series, mate.team], [series, team], "beside you is your teammate");
   }

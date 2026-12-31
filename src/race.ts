@@ -53,11 +53,12 @@ export const lapsOf = ({ share }: (typeof DISTANCES)[number], track: Track) =>
 // dare use (so they brake earlier and corner slower, but run flat out on the straights), and
 // how often it overcooks a corner (never, for legends). Pro and legends cars also get EDGE more
 // grip: on the best line at the limit the computer laps well off a clean human, so that closes it.
-// The field is eleven two-car teams. Driver 0 is you, in BMW's livery, and driver 1 your
+// The field is eleven two-car teams, F1 twelve with Cadillac, added last. Driver 0 is you, in BMW's livery, and driver 1 your
 // teammate, the best driver whose team didn't make the top ten (in F1, Rafael Câmara, F2's
 // leader, rated by eye a little above Lindblad's rookie rating); then that series' top ten teams
 // in championship order, each driver above their teammate. Standings as of 19 Oct 2026; F3
-// teams run three cars, so their best two. ponytail: colours are near each team's, by eye.
+// teams run three cars, so their best two. Varrone has Câmara's F2 seat (he's BMW's in F1, and
+// drives once). ponytail: colours are near each team's, by eye.
 // Refresh the rosters when the seasons turn over.
 // Each driver has a pace and an awareness rating, 0-99. Within a level the best pace drives at
 // the level's fast share of the limit and the worst at its slow one, and awareness sets how
@@ -86,7 +87,7 @@ const titled = (n: number) => (n ? 1 + 0.0025 * (1 + (Math.min(n, 5) - 1) / 3) :
 export const TIERS = [
   [0, 0.025, 0.05, 0.075, 0.1],
   [0.375, 0.4, 0.425],
-  [0.875, 0.9, 0.925],
+  [0.875, 0.9, 0.925, 0.95],
 ];
 const PER_S = 0.02;
 // Each team's car, as a share of the best's grip and top speed: from offsets in team order, or
@@ -110,7 +111,7 @@ export const drawCars = (lv: Level, rand = Math.random) =>
                 .sort((a, b) => a[0] - b[0])
                 .map(([, s]) => s),
             )
-          : Array<number>(CARS / 2).fill(0),
+          : Array<number>(LEVELS[lv].teams.length).fill(0),
       );
 // Pro's form: rating points added to each driver's pace in a round of a season. A driver's form
 // drifts round to round (ARC of it carries on), with a smaller spike of its own each weekend, both
@@ -323,7 +324,7 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
     ["FIT", "Emerson Fittipaldi Jr.", 82],
     [
       ["Campos Racing", "#ff6b1a", ["TSO", "Nikola Tsolov", 98], ["LEO", "Noel León", 94]],
-      ["Invicta Racing", "#c8a24a", ["CAM", "Rafael Câmara", 99], ["DUR", "Joshua Dürksen", 92]],
+      ["Invicta Racing", "#c8a24a", ["VAR", "Nicolás Varrone", 80], ["DUR", "Joshua Dürksen", 92]],
       [
         "Rodin Motorsport",
         "#0d5c3a",
@@ -427,6 +428,13 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
         ["STR", "Lance Stroll", 76, 73],
         ["pods", "#0b6b56", "#04352b", "#cedc00"],
       ],
+      [
+        "Cadillac",
+        "#c9a45c",
+        ["PER", "Sergio Pérez", 83, 80],
+        ["BOT", "Valtteri Bottas", 82, 86],
+        ["split", "#17181c", "#f2f2ef", "#c9a45c"],
+      ],
     ],
   ),
   legends: level(
@@ -480,29 +488,38 @@ export const LEVELS: Record<Level, ReturnType<typeof level>> = {
     ],
   ),
 };
-export const CARS = 22;
-// A lineup: each car's driver, as an index into its level's roster (you always in car 0). REAL
-// is the roster as listed; a shuffle deals everyone else a random seat, and a teammate pick swaps
-// that driver into car 1. The cars stay with their teams.
-export const REAL = [...Array(CARS).keys()];
-export const deal = (rand = Math.random) => [
+// A lineup: each car's driver, as an index into its level's roster (you always in car 0), and, if
+// you've picked one, your team last. So the field is its length rounded down to even. A shuffle
+// deals everyone else a random seat, and a teammate pick swaps that driver into car 1. The cars
+// stay with their teams. REAL is the 22-car field as listed, which a season saved without a
+// lineup drove; realOf is a level's whole roster.
+export const carsIn = (seats: number[]) => seats.length & ~1;
+export const REAL = [...Array(22).keys()];
+export const realOf = (lv: Level) => [...LEVELS[lv].drivers.keys()];
+export const deal = (rand = Math.random, cars = REAL.length) => [
   0,
-  ...REAL.slice(1)
+  ...[...Array(cars).keys()]
+    .slice(1)
     .map((k) => [rand(), k] as const)
     .sort((a, b) => a[0] - b[0])
     .map(([, k]) => k),
 ];
+// A saved deal short of the roster (from before Cadillac) seats the new drivers where listed.
+export const dealt = (saved: number[] | null, lv: Level) => {
+  const all = realOf(lv);
+  return saved ? [...saved, ...all.slice(saved.length)] : all;
+};
 export const withMate = (seats: number[], mate: number) => {
   const out = seats.slice();
-  const at = out.slice(0, CARS).indexOf(mate);
+  const at = out.slice(0, carsIn(out)).indexOf(mate);
   if (at > 0) [out[1], out[at]] = [out[at]!, out[1]!];
   return out;
 };
-// Your team: car 0's identity (name, colours, livery, car) is the roster team in `seats[CARS]`
+// Your team: car 0's identity (name, colours, livery, car) is the roster team in `seats[carsIn(seats)]`
 // (BMW, 0, unless set), and BMW takes that team's old place. ponytail: it rides on the lineup, so
 // it's saved with a season and needs no signature of its own.
 export const team = (seats: number[], k: number) => {
-  const t = seats[CARS] ?? 0;
+  const t = seats[carsIn(seats)] ?? 0;
   return k === 0 ? t : k === t ? 0 : k;
 };
 // Each car slot's team name, colour and livery in a lineup.
@@ -514,7 +531,7 @@ export const identity = (lv: Level, seats: number[]) => {
 // A lineup for `mine` (a roster team) from `seats`: its drivers, as dealt, come to car 0 and you
 // take the seat of the first, who goes to the team you left; `withMate` then picks your teammate.
 export const withTeam = (seats: number[], mine: number) => {
-  const out = seats.slice(0, CARS);
+  const out = seats.slice(0, carsIn(seats));
   if (mine > 0) {
     [out[0], out[1], out[2 * mine], out[2 * mine + 1]] = [
       out[2 * mine]!,
@@ -532,8 +549,10 @@ export const withTeam = (seats: number[], mine: number) => {
 const LISTED = Object.fromEntries(
   Object.entries(LEVELS).map(([lv, { drivers }]) => [lv, drivers.slice()]),
 ) as Record<Level, (typeof LEVELS)[Level]["drivers"]>;
+// A series' drivers as listed, whoever's standing in for them.
+export const listed = (lv: Level) => LISTED[lv];
 export const setRoster = (lv: Level, drivers: (typeof LEVELS)[Level]["drivers"] | null) => {
-  LEVELS[lv].drivers.splice(0, CARS, ...(drivers ?? LISTED[lv]));
+  LEVELS[lv].drivers.splice(0, LEVELS[lv].drivers.length, ...(drivers ?? LISTED[lv]));
 };
 export const seated = (lv: Level, seats: number[], id: number) =>
   LEVELS[lv].drivers[seats[id] ?? id]!;
@@ -543,13 +562,17 @@ export const colorOf = (race: Race, id: number) =>
   LEVELS[race.level].colors[team(race.seats, id >> 1)]!;
 
 // The grid without qualifying, as driver ids front to back: the computer in roster order, then
-// your teammate, and you at the back.
-const AI = [...Array(CARS).keys()].slice(2).concat(1);
-export const GRID = [...AI, 0];
+// your teammate, and you at the back. One array for each size of field, so it can be told from a
+// qualified one by identity.
+const GRIDS: number[][] = [];
+export const gridOf = (cars: number) =>
+  (GRIDS[cars] ??= [...[...Array(cars).keys()].slice(2), 1, 0]);
+export const GRID = gridOf(REAL.length);
 
 // Your hero reaction time picks the slot: up to 0.250 s is pole, then one back per 30 ms. The hero
 // times from the press to the painted lights-out, so these are real reactions.
-export const gridSlot = (ms: number) => Math.min(CARS - 1, Math.max(0, Math.ceil((ms - 250) / 30)));
+export const gridSlot = (ms: number) =>
+  Math.min(REAL.length - 1, Math.max(0, Math.ceil((ms - 250) / 30)));
 const gridAt = (slot: number) => -10 - 8 * slot;
 
 // Tyres, like a Grand Prix squeezed into the distance: life runs from 1 (new) to 0, grip falls
@@ -1241,7 +1264,7 @@ export function newRace(
   laps = SPRINT,
   incidents = false,
   cars = drawCars(lv, rand),
-  seats = REAL,
+  seats = [...Array(grid.length).keys()],
   weather: Weather | null = null,
   form: number[] = [],
 ): Race {
@@ -1249,7 +1272,7 @@ export function newRace(
   // by awareness, from half for the most aware to one and a half for the least. Everyone lines up
   // in `grid`'s order.
   const { pace, slip } = LEVELS[lv];
-  const roster = seats.slice(0, CARS).map((k) => LEVELS[lv].drivers[k]!);
+  const roster = seats.slice(0, carsIn(seats)).map((k) => LEVELS[lv].drivers[k]!);
   const drivers = roster.map((d, id) => ({ ...d, pace: d.pace + (form[seats[id]!] ?? 0) }));
   const { HALF, LENGTH, atDist, dirAt, pointAt, ZONES } = track;
   // Every team reads the weather its own way, so with rain about they plan apart.
@@ -1274,7 +1297,7 @@ export function newRace(
     const [lo, hi] = [Math.min(...xs), Math.max(...xs)];
     return (drivers[id]![k] - lo) / (hi - lo || 1);
   };
-  const racers = [...Array(CARS).keys()].map((id): Racer => {
+  const racers = roster.map((_, id): Racer => {
     // Too short a race for a stop (qualifying), and you, plan nothing here. You run the car as
     // tuned until the grid screen sets your wing.
     const from = id ? closeFor(id) : close;
@@ -1751,7 +1774,7 @@ export function newQuali(
   lv: Level,
   rand = Math.random,
   cars = drawCars(lv, rand),
-  seats = REAL,
+  seats = realOf(lv),
   weather: Weather | null = null,
   form: number[] = [],
 ): Race[] {
@@ -1761,8 +1784,9 @@ export function newQuali(
   // The team fits what's quickest for the water, one weather for every car's lap, which the first
   // race runs.
   const tyre = weather ? quickest(meanWater(weather)) : "soft";
-  return [...Array(CARS).keys()].map((id) => {
-    const race = newRace(track, GRID, rand, "soft", lv, 1, false, cars, seats, weather, form);
+  const grid = gridOf(carsIn(seats));
+  return grid.map((_, id) => {
+    const race = newRace(track, grid, rand, "soft", lv, 1, false, cars, seats, weather, form);
     race.passenger = id > 0;
     const r = race.racers[id]!;
     const [x, y] = pointAt(m, 0);
@@ -1803,7 +1827,7 @@ export function qualiDelta([mine, ...rest]: Race[]) {
 
 // Full qualifying, as the F1 games run it: Q1, Q2 and Q3 on the clock, the whole field on track
 // together. Each segment's clock runs SEGMENTS average laps; the slowest go out after Q1 and Q2,
-// leaving CUTS through, and the grid is Q3's order, then Q2's and Q1's for those out. A lap
+// leaving cutsOf through, and the grid is Q3's order, then Q2's and Q1's for those out. A lap
 // counts only if it starts before the flag. Every car waits in its garage (out of the race as
 // GARAGE, so nothing on track sees it), goes out on a set of softs from its SETS for the session,
 // drives an out-lap at COOL of its pace, pushes, and back in at its box is in the garage again.
@@ -1815,7 +1839,7 @@ export function qualiDelta([mine, ...rest]: Race[]) {
 // up a computer car's push lap on yours that isn't for IMPEDE s, within 30 m, and that's
 // impeding: a warning, then each time DROP places on the grid.
 export const SEGMENTS = [6, 5, 4];
-export const CUTS = [16, 10];
+export const cutsOf = (cars: number) => [(cars + 10) / 2, 10];
 export const GARAGE = "Garage";
 export const SETS = 5;
 // With rain about, wet sets on top: four inters and three wets.
@@ -1905,11 +1929,23 @@ export function newSession(
   rand = Math.random,
   cars = drawCars(lv, rand),
   auto = false,
-  seats = REAL,
+  seats = realOf(lv),
   weather: Weather | null = null,
   form: number[] = [],
 ) {
-  const race = newRace(track, GRID, rand, "soft", lv, 1, true, cars, seats, weather, form);
+  const race = newRace(
+    track,
+    gridOf(carsIn(seats)),
+    rand,
+    "soft",
+    lv,
+    1,
+    true,
+    cars,
+    seats,
+    weather,
+    form,
+  );
   const ids = race.racers.map((r) => r.id);
   const wet = !!weather && (weather.cells.length > 0 || weather.any);
   const allocation = [...Array<Tyre>(SETS).fill("soft"), ...(wet ? WET_SETS : [])];
@@ -2158,8 +2194,9 @@ export function tickSession(race: Race, you: Input, dt: number) {
   const running = race.racers.some((r) => !r.out && s.phase[r.id] !== "in");
   if (s.left <= 0 && (!running || -s.left > 3 * s.lap)) {
     for (const r of race.racers) toGarage(race, r);
-    if (s.seg < CUTS.length) {
-      s.in = segmentOrder(s, s.seg).slice(0, CUTS[s.seg]);
+    const cuts = cutsOf(race.racers.length);
+    if (s.seg < cuts.length) {
+      s.in = segmentOrder(s, s.seg).slice(0, cuts[s.seg]);
       s.state = "break";
     } else s.state = "done";
   }
@@ -4028,13 +4065,17 @@ export type Round = {
 };
 // The championships after `rounds`: drivers, and teams (by team index, its drivers' points
 // together), most points first, ties broken on countback (most wins, then seconds, and so on).
-export function standings(rounds: Round[], sprints: boolean) {
+export function standings(
+  rounds: Round[],
+  sprints: boolean,
+  cars = rounds[0]?.order.length ?? REAL.length,
+) {
   const pts = sprints ? SPRINT_POINTS : POINTS;
   const table = (n: number, of: (id: number) => number) => {
     const rows = [...Array(n).keys()].map((k) => ({
       k,
       points: 0,
-      places: Array<number>(CARS).fill(0),
+      places: Array<number>(cars).fill(0),
     }));
     for (const { order, none } of rounds)
       order.forEach((id, place) => {
@@ -4047,5 +4088,5 @@ export function standings(rounds: Round[], sprints: boolean) {
       a.places.reduce((d, _, i) => d || b.places[i]! - a.places[i]!, 0);
     return rows.sort((a, b) => b.points - a.points || countback(a, b) || a.k - b.k);
   };
-  return { drivers: table(CARS, (id) => id), teams: table(CARS / 2, (id) => id >> 1) };
+  return { drivers: table(cars, (id) => id), teams: table(cars / 2, (id) => id >> 1) };
 }

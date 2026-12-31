@@ -2,7 +2,7 @@
 // year's turn: the other series' seasons run fast from ratings, drivers age, retire, step up or
 // down a series and change team, as teams offer, extend or drop them on how they did. Yours is
 // the one season you drive; its table comes in as `played`. Pure and seeded, so a year repeats.
-import { CARS, LEVELS, POINTS, TIERS } from "./race.ts";
+import { LEVELS, POINTS, TIERS, listed } from "./race.ts";
 
 export const SERIES = ["amateur", "intermediate", "pro"] as const;
 export type Series = (typeof SERIES)[number];
@@ -122,6 +122,8 @@ const AGES: Record<string, number> = {
   BEA: 21,
   BOR: 22,
   LIN: 19,
+  PER: 36,
+  BOT: 37,
 };
 const FIRST = [
   "Luca",
@@ -230,13 +232,14 @@ export function create(seed: number, series: Series, team: number, year = 2026):
   const newFace = {} as Record<Series, number>;
   for (const s of SERIES) {
     const lv = LEVELS[s];
+    const drivers = listed(s);
     // F1's cars start in the tiers' order, but with BMW's fifth, behind the four after it.
     const offs = TIERS.flat();
     offs.unshift(...offs.splice(4, 1));
     w.cars[s] = lv.teams.map((_, t) =>
       s === "pro" ? 1 - (offs[t] ?? offs.at(-1)!) : 0.4 + 0.2 * rand(),
     );
-    lv.drivers.forEach((d, k) => {
+    drivers.forEach((d, k) => {
       const base = s === "pro" ? 20 : s === "intermediate" ? 18 : 16;
       const pilot: Pilot = {
         id: w.nextId++,
@@ -348,6 +351,39 @@ function develop(w: World, rand: () => number) {
   });
 }
 
+// Cadillac's F1's twelfth team: a world from before it gets its car and drivers for the next year.
+function addTeams(w: World) {
+  const car = 1 - TIERS.flat().at(-1)!;
+  for (let t = w.cars.pro.length; t < LEVELS.pro.teams.length; t++) {
+    w.cars.pro.push(car);
+    w.dev?.push(car);
+    for (const d of listed("pro").slice(2 * t, 2 * t + 2))
+      w.pilots.push({
+        id: w.nextId++,
+        code: d.code,
+        name: d.name,
+        // AGES are 2026's, and he joins the year after this one.
+        age: AGES[d.code]! + w.year - 2025,
+        pace: d.pace,
+        aware: d.aware,
+        aggression: d.aggression,
+        potential: d.potential,
+        titles: d.titles,
+        series: "pro",
+        team: t,
+        until: w.year + 1,
+      });
+  }
+}
+
+// Worlds from before Cadillac have a Câmara in F2 as well as BMW's in F1: the F2 one (made first, so
+// the lower id) retires, and the market fills his seat.
+function oneCamara(w: World) {
+  const twins = live(w).filter((p) => p.name === "Rafael Câmara");
+  twins.sort((a, b) => a.id - b.id);
+  for (const p of twins.slice(0, -1)) p.retired = w.year;
+}
+
 // The season's over: the other series' run, `played` standing in for yours. Drivers' ages and
 // ratings turn, titles go, and the old retire. Contracts run out in the market after this.
 export function finish(w0: World, played?: Played) {
@@ -407,6 +443,8 @@ export function finish(w0: World, played?: Played) {
   for (const s of SERIES)
     if (s !== "pro")
       w.cars[s] = w.cars[s].map((c) => clamp(0.9 * c + 0.05 + 0.1 * (rand() - 0.5), 0.3, 0.7));
+  addTeams(w);
+  oneCamara(w);
   return { world: w, tables };
 }
 
@@ -558,7 +596,7 @@ export function lineupOf(w: World) {
     seats.push(p.player ? 0 : pilots.length - 1);
     ids.push(p.id);
   };
-  for (let pair = 0; pair < CARS / 2; pair++) {
+  for (let pair = 0; pair < w.cars[s].length; pair++) {
     const t = pair === 0 ? me.team : pair === me.team ? 0 : pair;
     // The player's pair puts you first; the rest by rating.
     (pair === 0 ? [me, ...of(t)] : of(t).sort((a, b) => b.pace - a.pace)).forEach(put);

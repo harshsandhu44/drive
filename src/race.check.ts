@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { bump, fmt, step, TOP, type Car, type Track } from "./track.ts";
 import { TRACKS, getTrack } from "./tracks.ts";
 import {
-  CARS,
   REAL,
   deal,
   driver,
@@ -13,6 +12,8 @@ import {
   team,
   identity,
   TIERS,
+  dealt,
+  realOf,
   carsOf,
   drawCars,
   DISTANCES,
@@ -37,6 +38,7 @@ import {
   gridSlot,
   teamPlan,
   GRID as START,
+  gridOf,
   aiInput,
   newQuali,
   newRace,
@@ -63,7 +65,7 @@ import {
   sessionGrid,
   goOut,
   inGarage,
-  CUTS,
+  cutsOf,
   RUBBER,
   bestSet,
   standings,
@@ -100,11 +102,13 @@ const monza = getTrack("monza");
 const { BOXES, HALF, LENGTH, PIT_OUT, RACING, atDist, dirAt, inPit, lateral, nearest } = monza;
 const { pitOffset, pointAt, signed } = monza;
 
-// The fields: twenty drivers each, you first, two to a team.
+// The fields: you first, two to a team; twenty-two cars, F1 twenty-four.
+const CARS = 22;
 for (const [lv, { drivers, colors }] of Object.entries(LEVELS)) {
-  assert.equal(drivers.length, CARS, `${lv} has ${CARS} drivers`);
-  assert.equal(new Set(drivers.map((d) => d.code)).size, CARS, `${lv} codes are unique`);
-  assert.equal(colors.length, CARS / 2, `${lv} has a colour per team`);
+  const cars = lv === "pro" ? 24 : CARS;
+  assert.equal(drivers.length, cars, `${lv} has ${cars} drivers`);
+  assert.equal(new Set(drivers.map((d) => d.code)).size, cars, `${lv} codes are unique`);
+  assert.equal(colors.length, cars / 2, `${lv} has a colour per team`);
   assert.equal(drivers[0]!.code, "HAR", "you're driver 0");
 }
 
@@ -128,12 +132,20 @@ const seeded = (seed: number) => () => {
   return seed / 2147483647;
 };
 
+// A seeded pro race as drawn with eleven teams: the twelfth car's deal comes last in the draw, and
+// takes nothing from the seed, so the figures tuned on these runs hold.
+const seededPro = (seed: number) => {
+  const rand = seeded(seed);
+  let n = 0;
+  return () => (n++ === 11 ? 0.999 : rand());
+};
+
 // Pro's cars, for the checks that compare levels or time pole: one weekend, fixed, with Red Bull's
 // the best (so Verstappen sets pole, as tuned) and yours the slowest of the top five. Elsewhere
 // in pro the cars are drawn from the seed.
-const WEEKEND = carsOf([0.1, 0.025, 0.05, 0.075, 0, 0.4, 0.375, 0.425, 0.9, 0.875, 0.925]);
+const WEEKEND = carsOf([0.1, 0.025, 0.05, 0.075, 0, 0.4, 0.375, 0.425, 0.9, 0.875, 0.925, 0.95]);
 const carsFor = (lv: Level) => (lv === "pro" ? WEEKEND : undefined);
-const BEST_CARS = carsOf(Array<number>(CARS / 2).fill(0));
+const BEST_CARS = carsOf(Array<number>(12).fill(0));
 
 // The tiers: each weekend every tier deals out its own offsets, in a new order; below pro every
 // car is the best.
@@ -154,7 +166,11 @@ const BEST_CARS = carsOf(Array<number>(CARS / 2).fill(0));
     orders.add(cars.slice(0, 5).join());
   }
   assert.ok(orders.size > 10, `the top five's order changes weekend to weekend (${orders.size})`);
-  assert.deepEqual(drawCars("legends", rand), BEST_CARS, "below pro, every car's the best");
+  assert.deepEqual(
+    drawCars("legends", rand),
+    BEST_CARS.slice(0, 11),
+    "below pro, every car's the best",
+  );
 }
 
 // Ratings: in F1 Verstappen (8) has the best pace and Colapinto (13) the worst, and
@@ -171,6 +187,29 @@ const BEST_CARS = carsOf(Array<number>(CARS / 2).fill(0));
   assert.ok(
     legends.every((r) => r.slip === 0),
     "legends make none",
+  );
+}
+// F1's 24: a saved 22-car pick takes in Cadillac's two, your team kept; all run, at finite speeds.
+{
+  const old = deal(seeded(4));
+  const seats = withMate(withTeam(dealt(old, "pro"), 11), 3);
+  assert.equal(seats.length, 25);
+  assert.equal(seats[24], 11);
+  assert.deepEqual(
+    seats.slice(0, 24).sort((a, b) => a - b),
+    realOf("pro"),
+    "all, once",
+  );
+  const race = newRace(getTrack("monza"), gridOf(24), seeded(2), "medium", "pro", 5);
+  assert.equal(race.racers.length, 24);
+  for (let f = 0; f < 30 * 30; f++) tick(race, { gas: true, brake: false, steer: 0 }, 1 / 30);
+  assert.ok(
+    race.racers.slice(1).every((r) => r.dist > 100 && Number.isFinite(r.car.v)),
+    "all 24 run",
+  );
+  assert.equal(
+    newRace(getTrack("monza"), GRID, seeded(2), "medium", "intermediate").racers.length,
+    22,
   );
 }
 // Lineups: a deal keeps you in car 0 and seats everyone else once; a teammate pick swaps that
@@ -232,7 +271,7 @@ const solo = (
   lv?: Level,
   track: Track = monza,
 ) => {
-  const race = newRace(track, GRID, seeded(7), "medium", lv);
+  const race = newRace(track, GRID, lv === "pro" ? seededPro(7) : seeded(7), "medium", lv);
   race.racers = race.racers.filter((r) => r.id === id);
   edit(race.racers[0]!);
   return race;
@@ -1132,7 +1171,7 @@ const raced = (race: Race, at: number[], tyres: Tyre[], secs: number) => {
 // fresh-medium laps. Then its pick for a 10-lap race, raced against the next best, the best with
 // each number of stops and a no-stop: within a second and a half of the quickest.
 const alone = (t: Track, laps: number, stops: number[], tyres: Tyre[]) => {
-  const race = newRace(t, GRID, seeded(7), "medium", "pro", laps);
+  const race = newRace(t, GRID, seededPro(7), "medium", "pro", laps);
   race.racers = race.racers.filter((r) => r.id === 10);
   const r = race.racers[0]!;
   [r.tyre, r.stints, r.stops, r.plan] = [tyres[0]!, [tyres[0]!], stops, tyres];
@@ -1905,7 +1944,7 @@ assert.equal(trend(false, 1.0, 1.05, 1), "", "a steady gap goes unsaid");
     assert.ok(most <= s.reached[seg]!.length, `only Q${seg + 1}'s cars go out (${most})`);
     if (seg === 0) {
       const timed = s.reached[0]!.filter((id) => s.best[0]![id]);
-      assert.equal(timed.length, CARS, "every car sets a Q1 time, yours too");
+      assert.equal(timed.length, 24, "every car sets a Q1 time, yours too");
       assert.ok(inGarage(me) && !me.box, "and you're brought in after the flag");
     }
     nextSegment(race);
@@ -1913,13 +1952,13 @@ assert.equal(trend(false, 1.0, 1.05, 1), "", "a steady gap goes unsaid");
   assert.equal(s.state, "done", "Q3 ends it");
   assert.deepEqual(
     s.reached.map((ids) => ids.length),
-    [CARS, ...CUTS],
-    "22, then 16, then 10",
+    [24, ...cutsOf(24)],
+    "24, then 17, then 10",
   );
   const grid = sessionGrid(s);
   assert.deepEqual(
     grid.slice().sort((a, b) => a - b),
-    [...Array(CARS).keys()],
+    realOf("pro"),
     "a full grid",
   );
   const pole = s.best[2]![grid[0]!]!;

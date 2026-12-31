@@ -235,6 +235,11 @@ for (const def of TRACKS) {
   });
   for (const z of t.ZONES)
     assert.ok(radius(z.from, z.to) > 150, at(`Straight Mode from ${z.from} m is on a straight`));
+  assert.equal(t.BOXES.length, 12, at("a box for each team"));
+  t.BOXES.forEach((b, k) => {
+    assert.ok(t.PIT_TO - b.s >= 5, at(`box ${k + 1} leaves room to drive out`));
+    if (k) assert.ok(b.s - t.BOXES[k - 1]!.s >= 19, at(`box ${k + 1} is clear of the last`));
+  });
   for (const b of t.BOXES) {
     const { p } = t.nearest(b.x, b.y);
     assert.ok(t.inPit(b.x, b.y, p), at(`box at ${Math.round(b.s)} m is in the lane`));

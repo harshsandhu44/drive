@@ -425,10 +425,13 @@ export function buildTrack(def: TrackDef) {
     const lat = out - PIT_SIDE * pitOffset(i);
     return out > HALF[i]! && lat > -PIT_HALF && lat < PIT_HALF + PIT_SIDE * working(i);
   };
-  // One box per team (race.ts CARS / 2), 24 m apart in the working lane from just after the lane
-  // is fully out: room for a car pulling out of one not to meet a car turning into the next.
-  const BOXES = Array.from({ length: 11 }, (_, k) => {
-    const i = atDist(PIT_FROM + 10 + k * 24);
+  // A box for each of up to twelve teams (series with eleven use the first eleven), 24 m apart in
+  // the working lane from just after the lane is fully out: room for a car pulling out of one not
+  // to meet a car turning into the next. A short lane closes them up, to keep the last 10 m
+  // before its end.
+  const gap = Math.min(24, (PIT_TO - PIT_FROM - 20) / 11);
+  const BOXES = Array.from({ length: 12 }, (_, k) => {
+    const i = atDist(PIT_FROM + 10 + k * gap);
     // On a path point, so the paint and the stop agree to the centimetre.
     const s = signed(CUM[i]! / LENGTH);
     const [x, y] = pointAt(s, pitOffset(i) + PIT_SIDE * WORK);
