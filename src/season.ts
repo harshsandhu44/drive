@@ -1,8 +1,10 @@
 // A career season's numbers from its rounds: points by round, head-to-heads, a driver's season,
 // who can still win the title and, where this round can decide it, what each result does.
-import { CARS, POINTS, SPRINT_POINTS, standings, type Round } from "./race.ts";
+import { POINTS, REAL, SPRINT_POINTS, standings, type Round } from "./race.ts";
 
 export const pointsOf = (sprints: boolean) => (sprints ? SPRINT_POINTS : POINTS);
+// The cars in a season, from its first round.
+const fieldOf = (rounds: Round[]) => rounds[0]?.order.length ?? REAL.length;
 // A driver's place in a round (0 for the winner), or null out of the race or disqualified.
 export const placeIn = (r: Round, id: number) => (r.none.includes(id) ? null : r.order.indexOf(id));
 // The slot it started from (0 for pole), where the round saved its classification.
@@ -14,9 +16,10 @@ export const gridIn = (r: Round, id: number) => {
 // Each driver's points after each round: [id][k] after k + 1 rounds.
 export function progression(rounds: Round[], sprints: boolean) {
   const pts = pointsOf(sprints);
-  return [...Array(CARS).keys()].map((id) => {
+  const cars = fieldOf(rounds);
+  return [...Array(cars).keys()].map((id) => {
     let sum = 0;
-    return rounds.map((r) => (sum += pts[placeIn(r, id) ?? CARS] ?? 0));
+    return rounds.map((r) => (sum += pts[placeIn(r, id) ?? cars] ?? 0));
   });
 }
 
@@ -59,8 +62,8 @@ export function h2h(rounds: Round[], a: number, b: number, sprints: boolean) {
 
 // The title with `left` rounds to go: each driver's points, the most they can reach, whether that
 // still catches the leader, and where they'd finish at their points a round so far.
-export function outlook(rounds: Round[], sprints: boolean, left: number) {
-  const { drivers } = standings(rounds, sprints);
+export function outlook(rounds: Round[], sprints: boolean, left: number, cars = fieldOf(rounds)) {
+  const { drivers } = standings(rounds, sprints, cars);
   const top = pointsOf(sprints)[0]!;
   const lead = drivers[0]!.points;
   const rate = (p: number) => (rounds.length ? p / rounds.length : 0);
@@ -97,12 +100,18 @@ export function champion(rounds: Round[], round: Round, sprints: boolean, left: 
 // the best each can finish without doing so (`below`, 0 for P1). One rival at a time, the rest
 // scoring nothing, as the scenarios on TV are told. A place it can't be won from has `can: false`.
 export type Need = { rival: number; below: number };
-export function scenarios(rounds: Round[], me: number, sprints: boolean, left: number) {
+export function scenarios(
+  rounds: Round[],
+  me: number,
+  sprints: boolean,
+  left: number,
+  cars = fieldOf(rounds),
+) {
   const pts = pointsOf(sprints);
   const out: { place: number; can: boolean; needs: Need[] }[] = [];
   // A round where `me` is at `p`, `rival` at `q` and nobody else scores.
   const wins = (p: number, rival: number, q: number) => {
-    const order = [...Array(CARS).keys()].filter((id) => id !== me && id !== rival);
+    const order = [...Array(cars).keys()].filter((id) => id !== me && id !== rival);
     const [first, second] =
       p < q
         ? [
@@ -121,12 +130,12 @@ export function scenarios(rounds: Round[], me: number, sprints: boolean, left: n
   for (let p = 0; p < pts.length; p++) {
     let can = true;
     const needs: Need[] = [];
-    for (let rival = 0; rival < CARS && can; rival++) {
+    for (let rival = 0; rival < cars && can; rival++) {
       if (rival === me) continue;
       // The best place the rival can take with `me` still champion.
       let q = 0;
-      while (q < CARS && (q === p || !wins(p, rival, q))) q++;
-      if (q === CARS) can = false;
+      while (q < cars && (q === p || !wins(p, rival, q))) q++;
+      if (q === cars) can = false;
       else if (q > (p === 0 ? 1 : 0)) needs.push({ rival, below: q });
     }
     out.push({ place: p, can, needs: can ? needs : [] });

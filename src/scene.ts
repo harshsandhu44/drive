@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CARS, type Livery } from "@/race";
+import { type Livery } from "@/race";
 import { KERB_R, PIT_HALF, STAND_HALF, WORK, type Car, type Track } from "@/track";
 import { SECTIONS, sectionOf } from "@/weather";
 
@@ -906,7 +906,7 @@ export async function createScene(host: HTMLElement, C: Colors, flat: boolean, t
   // The cars, about 5.5 m long. The model faces +z. Yours is the model; the others are clones,
   // and each has its own copy of the body paint, in a livery for paint() to set.
   const paints: ((l: Livery) => void)[][] = [];
-  const bodies = Array.from({ length: CARS }, (_, k) => {
+  const bodies = Array.from({ length: BOXES.length * 2 }, (_, k) => {
     const b = k ? car!.root.clone(true) : car!.root;
     const paint: ((l: Livery) => void)[] = [];
     b.traverse((o) => {
@@ -1106,7 +1106,7 @@ export async function createScene(host: HTMLElement, C: Colors, flat: boolean, t
   // first, enough for every car in spray at THROW a second for MIST_LIFE.
   const MIST_LIFE = 0.55;
   const THROW = 40;
-  const MIST = Math.ceil(CARS * 2 * THROW * MIST_LIFE);
+  const MIST = Math.ceil(bodies.length * 2 * THROW * MIST_LIFE);
   const mistAt = new Float32Array(MIST * 4).fill(-1e9);
   const quad = new THREE.PlaneGeometry(1, 1);
   const mistGeo = new THREE.InstancedBufferGeometry();
@@ -1326,13 +1326,19 @@ export async function createScene(host: HTMLElement, C: Colors, flat: boolean, t
     },
     // Team colours for its box, garage and crew, and its liveries on its two cars.
     paint(teams: string[], liveries: Livery[]) {
-      boxes.forEach((m, k) => m.color.set(teams[k]!));
-      garages.forEach((g, k) => g.band.color.set(teams[k]!));
+      // A series with fewer teams than boxes leaves the last ones unpainted.
+      boxes.forEach((m, k) => {
+        m.visible = k < teams.length;
+        m.color.set(teams[k] ?? C.chrome);
+      });
+      garages.forEach((g, k) => g.band.color.set(teams[k] ?? C.chrome));
       const c = new THREE.Color();
       for (let i = 0; i < crewBody.count; i++)
-        crewBody.setColorAt(i, c.set(teams[Math.floor(i / SLOTS.length)]!));
+        crewBody.setColorAt(i, c.set(teams[Math.floor(i / SLOTS.length)] ?? C.chrome));
       crewBody.instanceColor!.needsUpdate = true;
-      paints.forEach((ps, id) => ps.forEach((p) => p(liveries[id >> 1]!)));
+      liveries.forEach((l, t) =>
+        [2 * t, 2 * t + 1].forEach((id) => paints[id]!.forEach((p) => p(l))),
+      );
     },
     skipIntro() {
       if (intro < 1) {

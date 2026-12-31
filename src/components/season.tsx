@@ -1,7 +1,7 @@
 // A career season on the grid screen, in tabs: the standings, every round's results, you against
 // your teammate, your season, the title's outlook, points round by round, and any two drivers.
 import { useState } from "react";
-import { CARS, identity, seated, standings, type Level, type Round } from "@/race";
+import { carsIn, identity, seated, standings, type Level, type Round } from "@/race";
 import { fmt } from "@/track";
 import { gridIn, h2h, outlook, placeIn, pointsOf, progression, scenarios, season } from "@/season";
 
@@ -84,7 +84,7 @@ function List(props: {
 
 function Standings({ series, seats, rounds, sprints }: SeasonProps) {
   const who = identity(series, seats);
-  const { drivers, teams } = standings(rounds, sprints);
+  const { drivers, teams } = standings(rounds, sprints, carsIn(seats));
   return (
     <div className="grid grid-cols-2 gap-3">
       <List
@@ -116,7 +116,7 @@ const cell = (r: Round, id: number) => {
 // round's name opens its classification.
 function Results({ series, seats, rounds, calendar, sprints, trackName }: SeasonProps) {
   const [open, setOpen] = useState<number | null>(null);
-  const { drivers } = standings(rounds, sprints);
+  const { drivers } = standings(rounds, sprints, carsIn(seats));
   return (
     <>
       <div className="max-h-64 overflow-auto">
@@ -343,7 +343,7 @@ function Stats({ rounds, calendar, sprints, trackName }: SeasonProps) {
 
 function Projections({ series, seats, rounds, calendar, sprints }: SeasonProps) {
   const left = calendar.length - rounds.length;
-  const rows = outlook(rounds, sprints, left);
+  const rows = outlook(rounds, sprints, left, carsIn(seats));
   const projected = rows.slice().sort((a, b) => b.projected - a.projected);
   return (
     <>
@@ -400,10 +400,10 @@ export function TitleScenarios(props: {
   left: number;
 }) {
   const { series, seats, rounds, sprints, left } = props;
-  const mine = scenarios(rounds, 0, sprints, left);
+  const mine = scenarios(rounds, 0, sprints, left, carsIn(seats));
   const alive = mine.some((s) => s.can);
-  const who = alive ? 0 : standings(rounds, sprints).drivers[0]!.k;
-  const list = alive ? mine : scenarios(rounds, who, sprints, left);
+  const who = alive ? 0 : standings(rounds, sprints, carsIn(seats)).drivers[0]!.k;
+  const list = alive ? mine : scenarios(rounds, who, sprints, left, carsIn(seats));
   const name = who ? codeOf(series, seats, who) : "You";
   const verb = left > 1 ? (who ? "clinches" : "clinch") : who ? "is champion" : "are champion";
   const can = list.filter((s) => s.can);
@@ -445,7 +445,7 @@ export function TitleScenarios(props: {
 function Chart({ series, seats, rounds, calendar, sprints }: SeasonProps) {
   if (!rounds.length) return <p className={label}>No rounds yet.</p>;
   const prog = progression(rounds, sprints);
-  const { drivers } = standings(rounds, sprints);
+  const { drivers } = standings(rounds, sprints, carsIn(seats));
   const shown = [...new Set([...drivers.slice(0, 6).map((r) => r.k), 0, 1])];
   const top = Math.max(1, ...shown.map((id) => prog[id]!.at(-1)!));
   const [W, H, L, R, T, B] = [320, 160, 4, 34, 6, 14];
@@ -498,7 +498,7 @@ function Chart({ series, seats, rounds, calendar, sprints }: SeasonProps) {
 
 function Compare(props: SeasonProps) {
   const { series, seats } = props;
-  const { drivers } = standings(props.rounds, props.sprints);
+  const { drivers } = standings(props.rounds, props.sprints, carsIn(seats));
   const [a, setA] = useState(0);
   const [b, setB] = useState(drivers.find((r) => r.k !== 0)?.k ?? 1);
   const pick = (value: number, set: (n: number) => void, name: string) => (
@@ -508,7 +508,7 @@ function Compare(props: SeasonProps) {
       onChange={(e) => set(+e.target.value)}
       className="min-h-9 rounded-sm bg-ink px-2 text-sm ring-1 ring-paper/25"
     >
-      {[...Array(CARS).keys()].map((id) => (
+      {[...Array(carsIn(seats)).keys()].map((id) => (
         <option key={id} value={id}>
           {codeOf(series, seats, id)} · {seated(series, seats, id).name}
         </option>

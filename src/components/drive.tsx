@@ -26,7 +26,7 @@ import {
 import type { Scene } from "@/scene";
 import {
   CAP,
-  CARS,
+  carsIn,
   CHATTER,
   choosePlan,
   clash,
@@ -37,6 +37,7 @@ import {
   CORNERS,
   DISTANCES,
   GRID,
+  gridOf,
   LEVELS,
   POINTS,
   SPRINT_POINTS,
@@ -48,7 +49,7 @@ import {
   gap,
   grip,
   lapsOf,
-  CUTS,
+  cutsOf,
   goOut,
   inGarage,
   newQuali,
@@ -79,6 +80,7 @@ import {
   wingTop,
   wrongWay,
   deal,
+  dealt,
   REAL,
   seated,
   formOf,
@@ -322,7 +324,7 @@ const trackName = (id: string) => TRACKS.find((t) => t.id === id)!.name;
 const RULES: [string, string][] = [
   [
     "Start",
-    "You start at the back, or qualify for your slot. Quick qualifying is one flying lap on softs from a rolling start, and the grid lines up by lap time. Track limits, the pit lane or abandoning the lap leaves you without a time, still at the back. Full qualifying is Q1, Q2 and Q3 on the clock with the whole field on track: go out from the garage when you like, on new softs, and only a lap started before the flag counts. The slowest six go out after Q1 and Q2, and the last ten fight for pole. Each car has five sets of softs for the session: go out on a new one or a used one, as worn as you left it. The track rubbers in and gets quicker. Track limits only cost you the lap. Press E (or Team) and the team drives your out-lap, handing the car back with a countdown just before the line; on a push lap, E brings you in. While it drives, F (or Skip) fast-forwards to the countdown, or to the garage. The battery only deploys on push laps, so every one starts full. Cars on a push lap get room, and holding one up is impeding: a warning, then three places on the grid each time. A car stopped on track brings the red flag: the clock stops and everyone's back in the garage. In the garage you can fast-forward the clock. Go when the lights go out. Amateur races the F3 grid, intermediate F2 and pro F1: on the racing line, with the fewest mistakes and a little more grip than your car. Legends is the world champions: no mistakes, and a perfect race only just keeps up.",
+    "You start at the back, or qualify for your slot. Quick qualifying is one flying lap on softs from a rolling start, and the grid lines up by lap time. Track limits, the pit lane or abandoning the lap leaves you without a time, still at the back. Full qualifying is Q1, Q2 and Q3 on the clock with the whole field on track: go out from the garage when you like, on new softs, and only a lap started before the flag counts. The slowest six go out after Q1 and Q2 (seven with F1's 24 cars), and the last ten fight for pole. Each car has five sets of softs for the session: go out on a new one or a used one, as worn as you left it. The track rubbers in and gets quicker. Track limits only cost you the lap. Press E (or Team) and the team drives your out-lap, handing the car back with a countdown just before the line; on a push lap, E brings you in. While it drives, F (or Skip) fast-forwards to the countdown, or to the garage. The battery only deploys on push laps, so every one starts full. Cars on a push lap get room, and holding one up is impeding: a warning, then three places on the grid each time. A car stopped on track brings the red flag: the clock stops and everyone's back in the garage. In the garage you can fast-forward the clock. Go when the lights go out. Amateur races the F3 grid, intermediate F2 and pro F1: on the racing line, with the fewest mistakes and a little more grip than your car. Legends is the world champions: no mistakes, and a perfect race only just keeps up.",
   ],
   [
     "Tyres & pits",
@@ -462,11 +464,13 @@ const WORLD = "drive-world";
 const SEATS = "drive-seats";
 type Pick = { deal: number[] | null; mate: number; team?: number };
 const AS_LISTED: Pick = { deal: null, mate: 1 };
-const seatsOf = (p: Pick) => withMate(withTeam(p.deal ?? REAL, p.team ?? 0), p.mate);
+const seatsOf = (p: Pick, lv: Level) => withMate(withTeam(dealt(p.deal, lv), p.team ?? 0), p.mate);
+// Whether a grid is the one you start on without qualifying, whatever the size of the field.
+const unqualifiedOn = (grid: number[]) => grid === gridOf(grid.length);
 // Who drives each car in the next session: the season's lineup in a career, otherwise the pick
 // for the level.
 const seatsFor = (on: boolean, c: Career | null, lv: Level, ps: Partial<Record<Level, Pick>>) =>
-  on && c ? (c.seats ?? REAL) : seatsOf(ps[lv] ?? AS_LISTED);
+  on && c ? (c.seats ?? REAL) : seatsOf(ps[lv] ?? AS_LISTED, lv);
 const sprints = (c: Career) => DISTANCES[c.dist]!.share === 0;
 const calOf = (c: Career) => c.calendar ?? FIRST_CALENDAR;
 const live = (c: Career | null) => !!c && c.rounds.length < calOf(c).length;
@@ -517,7 +521,7 @@ const debrief = (pos: number, last: boolean) =>
               `P${pos}. Something to build on. Somehow.`,
             ]);
 // And at the end of qualifying.
-const qualiWord = (pos: number, timed: boolean) =>
+const qualiWord = (pos: number, timed: boolean, field: number) =>
   !timed
     ? pick([
         "No time. We start from the back.",
@@ -539,7 +543,7 @@ const qualiWord = (pos: number, timed: boolean) =>
             "P2. So close to pole.",
             "P2, front row. Great lap.",
           ])
-        : pos > CARS - 4
+        : pos > field - 4
           ? pick([
               `P${pos}. At least the car looks nice.`,
               `P${pos}. Plenty of cars to pass, then.`,
@@ -636,7 +640,9 @@ function Lineup(props: { lv: Level; pick: Pick; set: (p: Pick) => void }) {
           ["real", "Real"],
           ["shuffled", "Shuffled"],
         ]}
-        pick={(v) => set({ ...pick, deal: v === "real" ? null : deal() })}
+        pick={(v) =>
+          set({ ...pick, deal: v === "real" ? null : deal(Math.random, drivers.length) })
+        }
       />
       <div className="mt-2 flex gap-2">
         <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-soft">
@@ -646,7 +652,7 @@ function Lineup(props: { lv: Level; pick: Pick; set: (p: Pick) => void }) {
             onChange={(e) => {
               // Your teammate is the one of its two drivers you don't replace.
               const team = +e.target.value;
-              set({ ...pick, team, mate: team ? (pick.deal ?? REAL)[2 * team + 1]! : 1 });
+              set({ ...pick, team, mate: team ? dealt(pick.deal, lv)[2 * team + 1]! : 1 });
             }}
             className="min-h-11 min-w-0 flex-1 rounded-md bg-ink px-2 text-paper ring-1 ring-paper/25"
           >
@@ -676,7 +682,7 @@ function Lineup(props: { lv: Level; pick: Pick; set: (p: Pick) => void }) {
         {pick.deal && (
           <button
             type="button"
-            onClick={() => set({ ...pick, deal: deal() })}
+            onClick={() => set({ ...pick, deal: deal(Math.random, drivers.length) })}
             className="min-h-11 rounded-md px-3 text-sm ring-1 ring-paper/25 active:scale-[.98]"
           >
             Reshuffle
@@ -764,8 +770,7 @@ export default function Drive() {
   // and back to it after the race or on a new track, field or distance.
   const [lineup, setLineup] = useState(GRID);
   const lineupRef = useRef(GRID);
-  const slot = lineup.indexOf(0) + 1;
-  const qualified = lineup !== GRID;
+  const qualified = !unqualifiedOn(lineup);
   const unqualify = () => {
     lineupRef.current = GRID;
     setLineup(GRID);
@@ -831,6 +836,7 @@ export default function Drive() {
     write(OFF, next);
   };
   const seats = seatsFor(inCareer, career, level, picks);
+  const slot = qualified ? lineup.indexOf(0) + 1 : carsIn(seats);
   const pickNow = picks[level] ?? AS_LISTED;
 
   const distRef = useRef(dist);
@@ -867,7 +873,7 @@ export default function Drive() {
       menu
         ? newRace(
             built,
-            GRID,
+            gridOf(carsIn(seats)),
             Math.random,
             "medium",
             level,
@@ -1283,6 +1289,7 @@ export default function Drive() {
         o.cp >= 0 && me.cp >= 0
           ? `${sign}${Math.abs(gap(race, o) - gap(race, me)).toFixed(1)}`
           : "";
+      for (const row of towerEls.current.slice(run.length)) row.hidden = true;
       run.forEach((r, k) => {
         const row = towerEls.current[k]!;
         row.hidden = cut ? k >= n - 3 && Math.abs(k - at) > 1 : k >= n;
@@ -1357,12 +1364,12 @@ export default function Drive() {
     let carried: Weather | null = null;
     const raceSky = (laps: number) => {
       if (!weatherShownRef.current) return null;
-      if (menuSkyRef.current && lineupRef.current === GRID) {
+      if (menuSkyRef.current && unqualifiedOn(lineupRef.current)) {
         const drawn = menuSkyRef.current;
         menuSkyRef.current = null;
         return structuredClone(drawn);
       }
-      if (lineupRef.current !== GRID && sky) {
+      if (!unqualifiedOn(lineupRef.current) && sky) {
         carried ??= structuredClone(sky);
         return structuredClone(carried);
       }
@@ -1372,16 +1379,18 @@ export default function Drive() {
     };
     const start = () => {
       const raceLaps = lapsOf(DISTANCES[distRef.current]!, track);
+      const unqualified = unqualifiedOn(lineupRef.current);
+      const seated = seatsNow();
       race = newRace(
         track,
-        lineupRef.current,
+        unqualified ? gridOf(carsIn(seated)) : lineupRef.current,
         Math.random,
         "medium",
         levelRef.current,
         raceLaps,
         true,
-        lineupRef.current === GRID ? undefined : weekend,
-        seatsNow(),
+        unqualified ? undefined : weekend,
+        seated,
         raceSky(raceLaps),
         formNow(),
       );
@@ -1397,7 +1406,7 @@ export default function Drive() {
       scene?.paint(colors, liveries);
       phase = "grid";
       setGrid(true);
-      pickWing(lineupRef.current === GRID ? track.WING : qualiWing.current);
+      pickWing(unqualified ? track.WING : qualiWing.current);
       pause = 200 + Math.random() * 2800;
       for (const i of [0, 1, 2]) paintSector(i, "", "");
       mine = [0, 0, 0];
@@ -1601,7 +1610,7 @@ export default function Drive() {
       const pos = order.indexOf(0) + 1;
       posEl.current!.textContent = s.best[s.seg]![0] ? `P${pos}` : "–";
       lapEl.current!.textContent = `Q${s.seg + 1} ${clock(s.left)}`;
-      const cut = CUTS[s.seg];
+      const cut = cutsOf(race.racers.length)[s.seg];
       const last = cut && s.best[s.seg]![order[cut - 1]!];
       nearEl.current!.textContent = last ? `Cut P${cut} ${fmt(last)}` : "";
       setTiming(
@@ -1636,8 +1645,8 @@ export default function Drive() {
       const k = ids.indexOf(0);
       const q = `Q${s.seg + 1}`;
       const text = done
-        ? qualiWord(k + 1, !!table[k]!.best)
-        : k < CUTS[s.seg]!
+        ? qualiWord(k + 1, !!table[k]!.best, table.length)
+        : k < cutsOf(race.racers.length)[s.seg]!
           ? pick([`Through to Q${s.seg + 2}. P${k + 1}.`, `P${k + 1}, we're through. Next one.`])
           : pick([`Out in ${q}. P${k + 1}.`, `P${k + 1}, that's ${q} done for us. Sorry.`]);
       race.msgs.push({ kind: "radio", id: 0, text });
@@ -1652,7 +1661,7 @@ export default function Drive() {
         radio: text,
         seats: race.seats,
         seg: s.seg,
-        cut: done ? undefined : CUTS[s.seg],
+        cut: done ? undefined : cutsOf(race.racers.length)[s.seg],
         next: !done,
       });
     };
@@ -1667,7 +1676,7 @@ export default function Drive() {
     fitWing.current = (by) => {
       const clamp = (w: number) => Math.max(1, Math.min(WINGS, w + by));
       if (phase === "grid") {
-        if (lineupRef.current === GRID) pickWing(clamp(wingRef.current));
+        if (unqualifiedOn(lineupRef.current)) pickWing(clamp(wingRef.current));
         return;
       }
       const me = race.racers[0]!;
@@ -1834,7 +1843,7 @@ export default function Drive() {
             );
             nextGrid = table.map((r) => r.id);
             const k = table.findIndex((r) => !r.id);
-            const text = qualiWord(k + 1, !!table[k]!.best);
+            const text = qualiWord(k + 1, !!table[k]!.best, table.length);
             race.msgs.push({ kind: "radio", id: 0, text });
             setResult({
               quali: true,
@@ -2209,7 +2218,7 @@ export default function Drive() {
 
       // Each team's crew: out for a car in the lane, at the car while it's stopped (standing back
       // while it sits out a penalty).
-      const crews = new Array<number>(CARS / 2).fill(0);
+      const crews = new Array<number>(track.BOXES.length).fill(0);
       for (const r of race.racers)
         if (!r.out)
           crews[r.id >> 1] = Math.max(
@@ -2299,14 +2308,14 @@ export default function Drive() {
   };
   const shown = status === "ready" ? "" : "opacity-0";
   // The championships, in a career.
-  const champs = career && standings(career.rounds, sprints(career));
+  const champs = career && standings(career.rounds, sprints(career), carsIn(career.seats ?? REAL));
   // The world's year turned over once a world season's done: its tables and what teams offer you.
   const offseason = useMemo(() => {
     if (!career?.world || !world || live(career) || playerOf(world)?.retired !== undefined)
       return null;
     const { ids } = lineupOf(world);
     const points: Record<number, number> = {};
-    const rows = standings(career.rounds, sprints(career)).drivers;
+    const rows = standings(career.rounds, sprints(career), ids.length).drivers;
     for (const r of rows) points[ids[r.k]!] = r.points;
     const you = rows.find((r) => r.k === 0)!;
     const done = finishYear(world, {
@@ -2444,7 +2453,8 @@ export default function Drive() {
       <>
         <p className="disp text-xl">New season</p>
         <p className={`${label} mt-1`}>
-          {calendar.length} rounds with {identity(setup.series, seatsOf(setupPick)).teams[0]}
+          {calendar.length} rounds with{" "}
+          {identity(setup.series, seatsOf(setupPick, setup.series)).teams[0]}
           {calendar.length > 0 && (
             <>
               , {trackName(calendar[0]!)} to {trackName(calendar.at(-1)!)}
@@ -2525,7 +2535,7 @@ export default function Drive() {
               ...setup,
               calendar,
               seed: Math.floor(Math.random() * 2 ** 31),
-              seats: seatsOf(setupPick),
+              seats: seatsOf(setupPick, setup.series),
               rounds: [],
             };
             saveCareer(c);
@@ -2635,7 +2645,7 @@ export default function Drive() {
           />
 
           <div ref={towerEl} className={`${hud} hidden w-56 py-1 text-sm tabular-nums md:block`}>
-            {Array.from({ length: CARS }, (_, k) => (
+            {Array.from({ length: LEVELS.pro.teams.length * 2 }, (_, k) => (
               <div
                 key={k}
                 ref={(el) => {
@@ -3380,7 +3390,7 @@ export default function Drive() {
                 </p>
                 <p className={label}>
                   {timing.through
-                    ? `${timing.rows.length} cars, ${CUTS[timing.seg] ? `top ${CUTS[timing.seg]} through` : "pole"}`
+                    ? `${timing.rows.length} cars, ${cutsOf(carsIn(seats))[timing.seg] ? `top ${cutsOf(carsIn(seats))[timing.seg]} through` : "pole"}`
                     : `Out in Q${timing.seg}`}
                 </p>
               </div>
@@ -3388,7 +3398,7 @@ export default function Drive() {
                 {timing.rows.map((r, k) => (
                   <li
                     key={r.id}
-                    className={`flex items-center gap-2 px-1 py-0.5 ${r.id ? "" : "bg-lamp"} ${k + 1 === CUTS[timing.seg] ? "border-b border-accent" : ""}`}
+                    className={`flex items-center gap-2 px-1 py-0.5 ${r.id ? "" : "bg-lamp"} ${k + 1 === cutsOf(carsIn(seats))[timing.seg] ? "border-b border-accent" : ""}`}
                   >
                     <span className="w-6 text-soft">{k + 1}</span>
                     <span

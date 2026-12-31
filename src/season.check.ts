@@ -1,11 +1,11 @@
 // Self-check for a season's numbers. Run: node src/season.check.ts
 import assert from "node:assert/strict";
-import { CARS, LEVELS, formOf, type Round } from "./race.ts";
+import { LEVELS, REAL, formOf, type Round } from "./race.ts";
 import { champion, decidable, h2h, outlook, progression, scenarios, season } from "./season.ts";
 
 // A round finishing in `first` then everyone else by id, with `none` out.
 const round = (first: number[], none: number[] = []): Round => ({
-  order: [...first, ...[...Array(CARS).keys()].filter((id) => !first.includes(id))],
+  order: [...first, ...REAL.filter((id) => !first.includes(id))],
   none,
 });
 
@@ -45,7 +45,7 @@ assert.deepEqual(
 assert.equal(s[9]!.can, false, "tenth can't");
 // Not decidable before the last with a close fight; a tie at the end goes on countback.
 assert.ok(!decidable(two, false, 3), "not with three to go");
-const rest = [...Array(CARS).keys()].filter((id) => id !== 9 && id !== 10);
+const rest = REAL.filter((id) => id !== 9 && id !== 10);
 const tie = champion(two, round([9, 10], rest), false, 1);
 assert.equal(tie, 2, "2 and 3 tied on points and places: the lower index first");
 
@@ -91,5 +91,11 @@ assert.equal(tie, 2, "2 and 3 tied on points and places: the lower index first")
   );
   assert.ok(wins.size >= 6, "at least six drivers are quickest in some round");
   assert.ok((share[0]! + share[1]!) / top < 0.7, "no two drivers take the rest of the rounds");
+}
+// A 24-car season has 24 rows, before its first round too.
+{
+  assert.equal(outlook([], false, 3, 24).length, 24);
+  const order = [...Array(24).keys()];
+  assert.equal(progression([{ order, none: [] }], false).length, 24);
 }
 console.log("season: ok");
