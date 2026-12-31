@@ -8,6 +8,7 @@
 // their stands are nearer too.
 import { BAKU_DATA } from "./baku.ts";
 import { JEDDAH_DATA } from "./jeddah.ts";
+import { SINGAPORE_DATA } from "./singapore.ts";
 import { AUSTIN_DATA } from "./austin.ts";
 import { BAHRAIN_DATA } from "./bahrain.ts";
 import { BARCELONA_DATA } from "./barcelona.ts";
@@ -901,6 +902,50 @@ export const TRACKS: TrackDef[] = [
     setting: "riviera",
     smooth: true,
   },
+  {
+    id: "singapore",
+    name: "Singapore",
+    length: 4927,
+    laps: 62,
+    data: SINGAPORE_DATA,
+    // Numbered, as at Marina Bay since its 2023 layout; the flat-out kinks go unnamed.
+    corners: [
+      { name: "Turn 1", turnIn: 270, at: 295, boards: true },
+      { name: "Turn 2", turnIn: 330, at: 370, boards: false },
+      { name: "Turn 3", turnIn: 405, at: 435, boards: false },
+      { name: "Turn 5", turnIn: 790, at: 845, boards: true },
+      { name: "Turn 7", turnIn: 1870, at: 1904, boards: true },
+      { name: "Turn 8", turnIn: 2024, at: 2094, boards: false },
+      { name: "Turn 9", turnIn: 2519, at: 2529, boards: true },
+      { name: "Turn 10", turnIn: 2659, at: 2664, boards: false },
+      { name: "Turn 11", turnIn: 2703, at: 2723, boards: false },
+      { name: "Turn 13", turnIn: 2908, at: 2943, boards: true },
+      { name: "Turn 14", turnIn: 3463, at: 3497, boards: true },
+      { name: "Turn 16", turnIn: 4197, at: 4232, boards: true },
+      { name: "Turn 17", turnIn: 4272, at: 4297, boards: false },
+      { name: "Turn 18", turnIn: 4567, at: 4597, boards: false },
+      { name: "Turn 19", turnIn: 4667, at: 4697, boards: false },
+    ],
+    // The main straight, Raffles Boulevard and Esplanade Drive.
+    zones: [
+      { detect: 4697, from: -180, to: 240 },
+      { detect: 845, from: 1000, to: 1600 },
+      { detect: 2943, from: 3050, to: 3420 },
+    ],
+    // On the inside, the left.
+    pit: { side: -1, in: -300, from: -210, to: 80, out: 170 },
+    stands: [...row(8, -200, -110, -20, 70), ...row(8, 150, 230)],
+    seed: 2008,
+    grip: 0.329,
+    stop: 0.133,
+    wear: 1.0,
+    wing: 4,
+    f1Edge: 1.415,
+    runoff: 4,
+    setting: "strip",
+    sky: "night",
+    smooth: true,
+  },
 ];
 
 // Each circuit is built the first time it's picked: the racing line, the speed profiles and the
@@ -923,6 +968,7 @@ export const CALENDAR = [
   "zandvoort",
   "monza",
   "baku",
+  "singapore",
   "portimao",
   "austin",
   "mexico",

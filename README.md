@@ -3,7 +3,7 @@
 Race an F1 car round the calendar, from Monza and Spa to Monaco and Las Vegas. A top-down browser game
 built with Next.js and three.js.
 
-- 23 circuits, with sprint and Grand Prix races and a season championship
+- 24 circuits, with sprint and Grand Prix races and a season championship
 - Qualifying, tyre compounds and pit stops, rain with inters and wets, safety cars, damage and breakdowns
 - 2026 power units: battery deployment, Straight Mode and Overtake Mode
 - Four levels: Amateur (F3), Intermediate (F2), Pro (F1) and Legends (champions)
