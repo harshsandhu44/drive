@@ -456,3 +456,93 @@ for (let seed = 360; seed < 500; seed += 3) {
     grid(w, `seed ${seed} highest offer, year ${w.year}`);
   }
 }
+
+// Ratings don't inflate: after twenty years and more F1 keeps a wide spread, and its four best cars
+// have clearly better drivers than the rest.
+{
+  let spread = 0;
+  let split = 0;
+  let samples = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    let w = create(seed, "pro", 0);
+    for (let y = 1; y <= 26; y++) {
+      const { world } = finish(w);
+      const me = playerOf(world)!;
+      w = next(world, offers(world)[0] ?? (me.until > world.year ? undefined : "retire"));
+      if (playerOf(w)!.retired !== undefined) break;
+      if (y % 6 !== 2) continue;
+      const best = w.cars.pro.map((_, t) => t).sort((a, b) => w.cars.pro[b]! - w.cars.pro[a]!);
+      const field = live(w).filter((p) => p.series === "pro" && p.team >= 0 && !p.player);
+      const mean = (top: boolean) => {
+        const ps = field.filter((p) => best.slice(0, 4).includes(p.team) === top);
+        return ps.reduce((n, p) => n + p.pace, 0) / ps.length;
+      };
+      const paces = field.map((p) => p.pace);
+      spread += Math.max(...paces) - Math.min(...paces);
+      split += mean(true) - mean(false);
+      samples++;
+    }
+  }
+  console.log(
+    `F1 ratings: spread ${(spread / samples).toFixed(1)}, best four cars' drivers ${(split / samples).toFixed(1)} above the rest`,
+  );
+  assert.ok(spread / samples > 14, "F1 keeps its spread of ratings");
+  assert.ok(split / samples > 2.5, "the best teams have the better drivers");
+}
+
+// An old save with inflated ratings and bunched cars is put right at its next year-end, once.
+{
+  const old = create(3, "pro", 2);
+  delete old.rated;
+  const field = old.pilots.filter((p) => p.series === "pro");
+  for (const p of field) p.pace = p.aware = 90 + p.pace / 11;
+  old.cars.pro = old.cars.pro.map((_, t) => (t === 2 ? 0.9 : 0.6 + t / 100));
+  delete old.dev;
+  const order = (w: World) =>
+    live(w)
+      .filter((p) => p.series === "pro" && !p.player)
+      .sort((a, b) => a.pace - b.pace || a.id - b.id);
+  const { world } = finish(old);
+  assert.ok(world.rated, "marked as done");
+  const paces = order(world).map((p) => p.pace);
+  assert.ok(paces.at(-1)! - paces[0]! > 18, "the spread's back");
+  const cars = world.cars.pro;
+  assert.ok(Math.max(...cars) - Math.min(...cars) > 0.8, "the cars are spread out");
+  assert.equal(Math.max(...cars), cars[2], "and your team keeps the best car it had");
+  // A year on, nothing's scaled down again.
+  const again = finish(next(world, offers(world)[0])).world;
+  assert.ok(again.cars.pro.some((c, t) => c !== cars[t]));
+  const kept = order(again).map((p) => p.pace);
+  assert.ok(Math.abs(kept[kept.length >> 1]! - paces[paces.length >> 1]!) < 4, "only once");
+}
+
+// A rating means the same in any field: a shrunken one isn't stretched back over the pace range.
+{
+  const w = create(4, "pro", 3);
+  const { series, drivers, seats } = lineupOf(w);
+  const paceOf = (rating: (k: number) => number) => {
+    setRoster(
+      series,
+      drivers.map((d, k) => ({ ...d, pace: rating(k), titles: 0 })),
+    );
+    const race = newRace(
+      getTrack("monza"),
+      GRID,
+      () => 0.5,
+      "medium",
+      series,
+      5,
+      false,
+      undefined,
+      seats,
+    );
+    return race.racers.slice(1).map((r) => r.pace);
+  };
+  const full = paceOf((k) => (k % 2 ? 97 : 75));
+  const [slow, fast] = [Math.min(...full), Math.max(...full)];
+  const near = paceOf((k) => (k % 2 ? 92 : 90));
+  assert.ok(Math.max(...near) - Math.min(...near) < (fast - slow) / 5, "close ratings, close pace");
+  const past = paceOf((k) => (k % 2 ? 108 : 40));
+  assert.deepEqual([Math.min(...past), Math.max(...past)], [slow, fast], "capped at the ends");
+  setRoster(series, null);
+}

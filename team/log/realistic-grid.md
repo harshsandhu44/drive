@@ -1,0 +1,1 @@
+2026-12-31 | realistic-grid | Ada (Engineer), Marple (QA) | bugs QA sent back: none | user corrections: reported that lower teams won too often in career mode | waste: about 30 minutes of tuning; long careers from old saves stay a little under target for about three seasons
