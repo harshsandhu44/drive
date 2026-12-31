@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.1](https://github.com/harshsandhu44/drive/compare/v1.23.0...v1.23.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **drive:** keep career F1 results realistic ([#20](https://github.com/harshsandhu44/drive/issues/20)) ([fd8c90a](https://github.com/harshsandhu44/drive/commit/fd8c90a8a33994f7fe990abd9496bb82cc2e6015))
+
 ## [1.23.0](https://github.com/harshsandhu44/drive/compare/v1.22.0...v1.23.0) (2026-12-31)
 
 
