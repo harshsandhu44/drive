@@ -471,6 +471,18 @@ const unqualifiedOn = (grid: number[]) => grid === gridOf(grid.length);
 // for the level.
 const seatsFor = (on: boolean, c: Career | null, lv: Level, ps: Partial<Record<Level, Pick>>) =>
   on && c ? (c.seats ?? REAL) : seatsOf(ps[lv] ?? AS_LISTED, lv);
+// A career world's drivers and cars stand in for the series' listed ones while its season `c` is
+// on. A race is built from them as they are then, so set them before asking for one.
+const standIn = (c: Career | null, w: World | null) => {
+  for (const s of ["amateur", "intermediate", "pro"] as const) {
+    setRoster(s, null);
+    setCars(s, null);
+  }
+  if (c?.world && w) {
+    setRoster(c.series, lineupOf(w).drivers);
+    setCars(c.series, w.cars[c.series as Series]);
+  }
+};
 const sprints = (c: Career) => DISTANCES[c.dist]!.share === 0;
 const calOf = (c: Career) => c.calendar ?? FIRST_CALENDAR;
 const live = (c: Career | null) => !!c && c.rounds.length < calOf(c).length;
@@ -793,15 +805,7 @@ export default function Drive() {
     setWorld(w);
     write(WORLD, w);
   };
-  // The career world's drivers stand in for the series' listed ones while its seasons are on.
-  for (const s of ["amateur", "intermediate", "pro"] as const) {
-    setRoster(s, null);
-    setCars(s, null);
-  }
-  if (inCareer && career?.world && world) {
-    setRoster(career.series, lineupOf(world).drivers);
-    setCars(career.series, world.cars[career.series as Series]);
-  }
+  standIn(inCareer ? career : null, world);
   const [newWorld, setNewWorld] = useState(false);
   const [worldTeam, setWorldTeam] = useState(0);
   const [abandoning, setAbandoning] = useState(false);
@@ -1029,6 +1033,7 @@ export default function Drive() {
     inCareerRef.current = on;
     write(MODE, on);
     setAbandoning(false);
+    standIn(on ? career : null, world);
     if (on && live(career)) return enterRound(career!, trackId);
     const l: Level = read(LEVEL, "intermediate");
     const k: number = read(DIST, 0);
@@ -1403,7 +1408,8 @@ export default function Drive() {
       setTiming(null);
       posEl.current!.classList.remove("text-go");
       const { colors, liveries } = identity(race.level, race.seats);
-      scene?.paint(colors, liveries);
+      // Only as many boxes as the field has teams: a 22-car F1 season has no Cadillac one.
+      scene?.paint(colors.slice(0, carsIn(race.seats) / 2), liveries);
       phase = "grid";
       setGrid(true);
       pickWing(unqualified ? track.WING : qualiWing.current);
@@ -2330,8 +2336,7 @@ export default function Drive() {
   // A world season for `w`: its series and the lineup it gives, at the distance and qualifying
   // you've set, over the calendar.
   const startSeason = (w: World, c: { dist: number; full: boolean }) => {
-    const { series, drivers, seats } = lineupOf(w);
-    setRoster(series, drivers);
+    const { series, seats } = lineupOf(w);
     const next: Career = {
       series,
       dist: c.dist,
@@ -2343,6 +2348,7 @@ export default function Drive() {
       world: true,
     };
     saveCareer(next);
+    standIn(next, w);
     enterRound(next, trackId);
   };
   // The contract talks' end: sign `choice` (or retire), then the next season, or the career's end.
@@ -2469,6 +2475,7 @@ export default function Drive() {
           pick={(series) => {
             setSetup({ ...setup, series });
             setSetupPick(AS_LISTED);
+            setWorldTeam(0);
           }}
         />
         <Choice
