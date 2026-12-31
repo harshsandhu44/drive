@@ -2239,7 +2239,7 @@ export default function Drive() {
       stopped = me.stop > 0 && me.stop <= STOP;
       if (audio.current && (paused || me.out)) audio.current.frame(null);
       else if (audio.current) {
-        const { edge, p: at } = nearest(car.x, car.y);
+        const { edge, p: at } = nearest(car.x, car.y, me.p);
         const kerbed = Math.abs(CURVE[atDist(at * LENGTH)]!) > 1 / KERB_R;
         const [fx, fy] = [Math.cos(car.h), Math.sin(car.h)];
         const cars = race.racers

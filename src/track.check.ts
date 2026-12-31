@@ -252,6 +252,24 @@ for (const def of TRACKS) {
   console.log(`  ${def.name}: ${Math.round(t.LENGTH)} m, autopilot ${fmt(clean.lap!)}`);
 }
 
+// Suzuka crosses itself: with where it was last, a car there stays on its own part of the lap,
+// even right on the other one.
+const suzuka = getTrack("suzuka");
+const [under, over] = suzuka.PATH.flatMap(([px, py], i) =>
+  suzuka.PATH.flatMap(([qx, qy], j) =>
+    j > i + 100 && j < suzuka.PATH.length - 100 && Math.hypot(px - qx, py - qy) < 5 ? [[i, j]] : [],
+  ),
+)[0]!;
+for (const [here, there] of [
+  [under!, over!],
+  [over!, under!],
+]) {
+  const [wx, wy] = suzuka.PATH[there!]!;
+  const was = suzuka.CUM[here!]! / suzuka.LENGTH;
+  const p = suzuka.nearest(wx, wy, was).p;
+  assert.ok(Math.abs(p - was) * suzuka.LENGTH < 30, "a car keeps to its own road at the crossover");
+}
+
 assert.equal(fmt(83456), "1:23.456");
 assert.equal(fmt(479999.97), "8:00.000");
 assert.equal(fmt(5007), "0:05.007");

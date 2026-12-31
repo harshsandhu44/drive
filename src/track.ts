@@ -46,6 +46,9 @@ export type TrackDef = {
   sky?: "night" | "sunset";
   // The Sphere's centre, in track (x, y), where it's the Las Vegas Strip.
   sphere?: [number, number];
+  // The lap passes over itself (Suzuka's figure of eight), so where a car is takes more than its
+  // position: nearest() is given where it was.
+  crossover?: boolean;
   // The centreline's smooth (built from OpenStreetMap, not TUMFTM's), for the corner limits.
   smooth?: boolean;
 };
@@ -262,8 +265,22 @@ export function buildTrack(def: TrackDef) {
     NEAR,
   );
   const all = [...Array(N).keys()];
-  function nearest(x: number, y: number) {
-    const near = scan(x, y, segments(x, y));
+  // On a crossover track `from`, a car's progress last frame, keeps it on its own part of the lap
+  // where another passes over it: the nearest point within SAME m round the lap of there, unless
+  // that's further off than FAR, when the car really has gone somewhere else.
+  const SAME = 100;
+  const FAR = 30;
+  function nearest(x: number, y: number, from?: number) {
+    const at = segments(x, y);
+    if (def.crossover && from !== undefined) {
+      const same = scan(
+        x,
+        y,
+        at.filter((i) => Math.abs(((CUM[i]! / LENGTH - from + 1.5) % 1) - 0.5) * LENGTH < SAME),
+      );
+      if (same.dist <= FAR) return same;
+    }
+    const near = scan(x, y, at);
     return near.dist <= NEAR ? near : scan(x, y, all);
   }
   function scan(x: number, y: number, at: number[]) {
@@ -657,6 +674,7 @@ export function buildTrack(def: TrackDef) {
     SETTING: def.setting,
     SKY: def.sky,
     SPHERE: def.sphere,
+    CROSSOVER: !!def.crossover,
     PATH,
     HALF,
     CUM,
