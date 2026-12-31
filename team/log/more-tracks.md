@@ -1,0 +1,1 @@
+2026-12-31 | more-tracks | Ken (Engineer), Marple (QA) | bugs QA sent back: see pull request | user corrections: asked for faster, lighter testing | waste: the Suzuka crossover needed shared files that weren't in the plan
