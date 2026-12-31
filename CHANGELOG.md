@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/harshsandhu44/drive/compare/v1.20.0...v1.21.0) (2026-12-31)
+
+
+### Features
+
+* **drive:** Cadillac joins F1 as a twelfth team, 24 cars ([#14](https://github.com/harshsandhu44/drive/issues/14)) ([4873a7d](https://github.com/harshsandhu44/drive/commit/4873a7d48507c02323a659560098ed0ad54a1c2f))
+
 ## [1.20.0](https://github.com/harshsandhu44/drive/compare/v1.19.1...v1.20.0) (2026-12-31)
 
 
