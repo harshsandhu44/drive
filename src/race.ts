@@ -3490,7 +3490,7 @@ function neutralise(race: Race, dt: number) {
     const look = m + 10 + sc.car.v * 0.25;
     const steer = aim(sc.car, pointAt(look, sc.lane ? pitOffset(atDist(look)) : 0));
     step(sc.car, { gas: sc.car.v < want, brake: sc.car.v > want + 1, steer }, dt, false, 1, TOP);
-    const p = nearest(sc.car.x, sc.car.y).p;
+    const p = nearest(sc.car.x, sc.car.y, sc.p).p;
     sc.driven += fwd(m, p * LENGTH);
     if (sc.caught) sc.run += fwd(m, p * LENGTH);
     sc.p = p;
@@ -3768,7 +3768,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
     // Out of the race: a wreck sits where it stopped, until it's cleared away.
     if (r.out) continue;
     const { car } = r;
-    const { edge: e, p } = nearest(car.x, car.y);
+    const { edge: e, p } = nearest(car.x, car.y, r.p);
     // Progress only counts small steps, so a jump to another part of the lap doesn't.
     let dp = p - r.p;
     dp -= Math.round(dp);
@@ -3959,6 +3959,9 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
       // ponytail: wrecks aren't solid, so nobody piles into one; the computer steers round them.
       const [x, y] = [rs[a]!, rs[b]!];
       if (x.out || y.out) continue;
+      // Cars far apart round a crossover lap are one over the other, not touching.
+      const round = Math.abs(((x.p - y.p + 1.5) % 1) - 0.5) * LENGTH;
+      if (race.track.CROSSOVER && round > 300) continue;
       // How fast they were closing, along the line between them.
       const [vx, vy] = [x.car.v, y.car.v];
       if (!bump(x.car, y.car)) continue;
