@@ -6,6 +6,7 @@
 // how hard each is on tyres, by eye from Pirelli's ratings: Lusail, Silverstone and Spa the
 // hardest, Monaco the easiest. The street circuits (Monaco, Las Vegas) have their walls close, so
 // their stands are nearer too.
+import { JEDDAH_DATA } from "./jeddah.ts";
 import { AUSTIN_DATA } from "./austin.ts";
 import { BAHRAIN_DATA } from "./bahrain.ts";
 import { BARCELONA_DATA } from "./barcelona.ts";
@@ -812,6 +813,51 @@ export const TRACKS: TrackDef[] = [
     f1Edge: 1.29,
     smooth: true,
   },
+  {
+    id: "jeddah",
+    name: "Jeddah",
+    length: 6174,
+    laps: 50,
+    data: JEDDAH_DATA,
+    // Numbered, as at Jeddah; the flat-out kinks go unnamed.
+    corners: [
+      { name: "Turn 1", turnIn: 340, at: 370, boards: true },
+      { name: "Turn 2", turnIn: 400, at: 425, boards: false },
+      { name: "Turn 4", turnIn: 860, at: 890, boards: false },
+      { name: "Turn 5", turnIn: 920, at: 955, boards: false },
+      { name: "Turn 6", turnIn: 1130, at: 1175, boards: false },
+      { name: "Turn 8", turnIn: 1245, at: 1275, boards: false },
+      { name: "Turn 10", turnIn: 1315, at: 1350, boards: false },
+      { name: "Turn 11", turnIn: 1450, at: 1515, boards: false },
+      { name: "Turn 12", turnIn: 1560, at: 1610, boards: false },
+      { name: "Turn 13", turnIn: 2224, at: 2319, boards: true },
+      { name: "Turn 16", turnIn: 2944, at: 2974, boards: false },
+      { name: "Turn 17", turnIn: 3034, at: 3074, boards: false },
+      { name: "Turn 22", turnIn: 4149, at: 4179, boards: true },
+      { name: "Turn 23", turnIn: 4249, at: 4289, boards: false },
+      { name: "Turn 24", turnIn: 4374, at: 4404, boards: false },
+      { name: "Turn 27", turnIn: 5399, at: 5434, boards: true },
+    ],
+    // Three: the main straight, to Turn 13 and to Turn 22.
+    zones: [
+      { detect: 5434, from: -550, to: 290 },
+      { detect: 1610, from: 1680, to: 2180 },
+      { detect: 3074, from: 3150, to: 4100 },
+    ],
+    // On the inside, the left.
+    pit: { side: -1, in: -350, from: -260, to: 120, out: 230 },
+    stands: [...row(8, -200, -110, -20, 70), ...row(8, -470, -380)],
+    seed: 2021,
+    grip: 0.326,
+    stop: 0.176,
+    wear: 0.9,
+    wing: 3,
+    f1Edge: 1.395,
+    runoff: 4,
+    setting: "strip",
+    sky: "night",
+    smooth: true,
+  },
 ];
 
 // Each circuit is built the first time it's picked: the racing line, the speed profiles and the
@@ -822,6 +868,7 @@ export const CALENDAR = [
   "melbourne",
   "shanghai",
   "bahrain",
+  "jeddah",
   "miami",
   "montreal",
   "monaco",
