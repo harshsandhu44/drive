@@ -7,6 +7,7 @@
 // hardest, Monaco the easiest. The street circuits (Monaco, Las Vegas) have their walls close, so
 // their stands are nearer too.
 import { BAKU_DATA } from "./baku.ts";
+import { IMOLA_DATA } from "./imola.ts";
 import { JEDDAH_DATA } from "./jeddah.ts";
 import { MADRID_DATA } from "./madrid.ts";
 import { SINGAPORE_DATA } from "./singapore.ts";
@@ -992,6 +993,41 @@ export const TRACKS: TrackDef[] = [
     runoff: 6,
     smooth: true,
   },
+  {
+    id: "imola",
+    name: "Imola",
+    length: 4909,
+    laps: 63,
+    data: IMOLA_DATA,
+    // By name, as at Imola.
+    corners: [
+      { name: "Tamburello", turnIn: 445, at: 475, boards: true },
+      { name: "Tamburello 2", turnIn: 510, at: 540, boards: false },
+      { name: "Tamburello 3", turnIn: 640, at: 670, boards: false },
+      { name: "Villeneuve", turnIn: 1080, at: 1110, boards: true },
+      { name: "Villeneuve 2", turnIn: 1160, at: 1195, boards: false },
+      { name: "Tosa", turnIn: 1435, at: 1490, boards: true },
+      { name: "Piratella", turnIn: 2070, at: 2110, boards: false },
+      { name: "Acque Minerali", turnIn: 2485, at: 2510, boards: true },
+      { name: "Acque Minerali 2", turnIn: 2600, at: 2630, boards: false },
+      { name: "Variante Alta", turnIn: 3105, at: 3125, boards: true },
+      { name: "Variante Alta 2", turnIn: 3150, at: 3165, boards: false },
+      { name: "Rivazza 1", turnIn: 3875, at: 3910, boards: true },
+      { name: "Rivazza 2", turnIn: 4000, at: 4040, boards: false },
+    ],
+    // The main straight.
+    zones: [{ detect: 4040, from: -550, to: 380 }],
+    // On the right.
+    pit: { side: 1, in: -420, from: -310, to: 90, out: 220 },
+    stands: [...row(-10, -200, -110, -20, 70), ...corner(-1, 1490)],
+    seed: 1953,
+    grip: 0.299,
+    stop: 0.222,
+    wear: 1.0,
+    wing: 3,
+    f1Edge: 1.475,
+    smooth: true,
+  },
 ];
 
 // Each circuit is built the first time it's picked: the racing line, the speed profiles and the
@@ -1004,6 +1040,7 @@ export const CALENDAR = [
   "bahrain",
   "jeddah",
   "miami",
+  "imola",
   "montreal",
   "monaco",
   "barcelona",
