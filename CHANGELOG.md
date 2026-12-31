@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/harshsandhu44/drive/compare/v1.22.0...v1.23.0) (2026-12-31)
+
+
+### Features
+
+* **drive:** six new circuits, including Suzuka, Baku and Singapore ([#18](https://github.com/harshsandhu44/drive/issues/18)) ([7906e0b](https://github.com/harshsandhu44/drive/commit/7906e0b4899b7a941163c5753355210f207a75f9))
+
 ## [1.22.0](https://github.com/harshsandhu44/drive/compare/v1.21.0...v1.22.0) (2026-12-31)
 
 
