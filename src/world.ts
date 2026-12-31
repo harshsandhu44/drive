@@ -195,13 +195,17 @@ const avgPace = (w: World, s: Series) => {
   const ps = racing(w).filter((p) => p.series === s);
   return ps.reduce((n, p) => n + p.pace, 0) / Math.max(1, ps.length);
 };
+// The year the cars are built for: once a season's finished they're already next year's.
+export const carYear = (w: World) => w.year + +w.history.some((h) => h.year === w.year);
 // What a team makes of a driver in his own series: rating, how he did, a young one's promise, an
 // old one's years.
 export const value = (p: Pilot) =>
   p.pace +
   (p.last ? 12 * (1 - (p.last.rank - 1) / Math.max(1, p.last.of - 1)) : 0) +
   (p.age < 24 ? (p.potential - 50) / 10 : 0) -
-  Math.max(0, p.age - 35) * 0.5;
+  Math.max(0, p.age - 35) * 0.5 +
+  // A free agent has no recent season; without this his last, poor one buries him for good.
+  (p.team < 0 ? 6 : 0);
 // How long a team signs him for: three years for one well above the series' average, one for one
 // below it.
 const yearsFor = (w: World, p: Pilot) => {
@@ -452,6 +456,13 @@ function market(w: World, rand: () => number) {
         let best = pool
           .map((p) => ({ p, score: scoreFor(p, s, t) + rand() * 1.5 }))
           .sort((a, b) => b.score - a.score)[0];
+        // Out of candidates: any young enough driver from the series below is bought out; that seat
+        // is filled when its series' turn comes.
+        if (!best && s !== "amateur")
+          best = live(w)
+            .filter((p) => idx(p.series) === idx(s) - 1 && p.age <= AGE_MAX[s] && !p.player)
+            .map((p) => ({ p, score: scoreFor(p, s, t) }))
+            .sort((a, b) => b.score - a.score)[0];
         if (!best && s === "amateur") {
           const p = rookie(w, rand);
           w.pilots.push(p);
@@ -491,16 +502,22 @@ export function offers(w0: World): Offer[] {
   you.retired = w.year;
   const done = market(w, yearRng(w));
   const years = yearsFor(w0, me);
-  return done
-    .filter((d) => Math.abs(idx(d.s) - idx(me.series)) <= 1 && scoreFor(me, d.s, d.t) > d.score + 1)
-    .sort((a, b) => w.cars[b.s][b.t]! - w.cars[a.s][a.t]! + 10 * (idx(b.s) - idx(a.s)))
-    .slice(0, 5)
-    .map((d) => ({
-      series: d.s,
-      team: d.t,
-      years,
-      kind: d.s === me.series && d.t === me.team ? "extension" : "new",
-    }));
+  return (
+    done
+      .filter(
+        (d) => Math.abs(idx(d.s) - idx(me.series)) <= 1 && scoreFor(me, d.s, d.t) > d.score + 1,
+      )
+      .sort((a, b) => w.cars[b.s][b.t]! - w.cars[a.s][a.t]! + 10 * (idx(b.s) - idx(a.s)))
+      // A team with both seats open is still one offer.
+      .filter((d, k, all) => all.findIndex((e) => e.s === d.s && e.t === d.t) === k)
+      .slice(0, 5)
+      .map((d) => ({
+        series: d.s,
+        team: d.t,
+        years,
+        kind: d.s === me.series && d.t === me.team ? "extension" : "new",
+      }))
+  );
 }
 
 // The market with your choice made, and the new year begun: sign an offer, extend early, or `retire`

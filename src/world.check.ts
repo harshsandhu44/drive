@@ -11,6 +11,7 @@ import {
   finish,
   next,
   offers,
+  carYear,
   playerOf,
   rulesIn,
   RETIRE_AT,
@@ -353,3 +354,46 @@ console.log("world: ok");
   assert.equal(w.dev!.length, LEVELS.pro.teams.length);
   w.cars.pro.forEach((c, t) => assert.ok(Math.abs(c - saved.cars.pro[t]!) < 0.15, "no jump"));
 }
+
+// Winning your way up from F3, taking the best offer each year: no offer is listed twice, every
+// team in every series ends the market with two drivers, and a dropped F1 driver can come back.
+{
+  let back = 0;
+  // These seeds left an F2 team a driver short.
+  const seeds = [101, 119, 166, 247, ...Array.from({ length: 30 }, (_, k) => 280 + k)];
+  for (const seed of seeds) {
+    let w = create(seed, "amateur", seed % 11);
+    const dropped = new Set<number>();
+    for (let y = 0; y < 12; y++) {
+      const { world } = finish(w);
+      assert.equal(carYear(w), w.year, "during a season the cars are this year's");
+      assert.equal(carYear(world), w.year + 1, "after it they're next year's");
+      const me = playerOf(world)!;
+      me.pace = 99;
+      me.last!.rank = 1;
+      const o = offers(world);
+      assert.equal(new Set(o.map((x) => `${x.series} ${x.team}`)).size, o.length, "offered once");
+      w = next(world, o[0] ?? (me.until > world.year ? undefined : "retire"));
+      if (playerOf(w)!.retired !== undefined) break;
+      grid(w, `seed ${seed} winning, year ${w.year}`);
+      for (const p of live(w))
+        if (p.team < 0) dropped.add(p.id);
+        else if (p.series === "pro" && dropped.delete(p.id)) back++;
+    }
+  }
+  console.log(`Free agents back in F1: ${back}`);
+  assert.ok(back > 0, "a dropped driver sometimes returns");
+}
+
+// A team with both its seats open is still one offer.
+for (const series of SERIES)
+  for (let seed = 1; seed <= 3; seed++) {
+    let w = create(seed, series, seed % 11);
+    for (let y = 0; y < 8; y++) {
+      const { world } = finish(w);
+      const o = offers(world);
+      assert.equal(new Set(o.map((x) => `${x.series} ${x.team}`)).size, o.length, "offered once");
+      w = next(world, o[0] ?? (playerOf(world)!.until > world.year ? undefined : "retire"));
+      if (playerOf(w)!.retired !== undefined) break;
+    }
+  }

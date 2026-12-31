@@ -1,7 +1,7 @@
 // The career's totals: titles, wins, podiums, points and best finish over every season so far, who
 // you drive for now and until when, and each season's line.
 import { LEVELS } from "@/race";
-import { playerOf, rulesIn, summary, type World } from "@/world";
+import { carYear, playerOf, rulesIn, summary, type World } from "@/world";
 
 const nth = (n: number) => `${n}${["th", "st", "nd", "rd"][n < 4 ? n : 0]}`;
 
@@ -16,7 +16,7 @@ export default function CareerStats({ world }: { world: World }) {
     ["Points", s.points],
     ["Best finish", s.best ? `P${s.best}` : "–"],
   ];
-  const rules = rulesIn(world.year);
+  const rules = rulesIn(carYear(world));
   // Where your team stands among its series', 1 the best.
   const place = (xs: number[]) => 1 + xs.filter((x) => x > xs[me.team]!).length;
   const cars = world.cars[me.series];
