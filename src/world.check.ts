@@ -12,6 +12,8 @@ import {
   next,
   offers,
   playerOf,
+  rulesIn,
+  RETIRE_AT,
   type World,
 } from "./world.ts";
 
@@ -58,7 +60,7 @@ const grid = (w: World, at: string) => {
     grid(w, `year ${w.year}`);
     for (const p of live(w)) {
       assert.ok(p.pace >= 30 && p.pace <= 99, `rating stays on the scale (${p.pace})`);
-      assert.ok(p.until >= w.year, "everyone's under contract");
+      assert.ok(p.team < 0 || p.until >= w.year, "everyone seated is under contract");
     }
   }
   for (const h of w.history.filter((h) => h.series === "pro")) stats.f1Champs.add(h.champion);
@@ -75,8 +77,8 @@ const grid = (w: World, at: string) => {
   assert.ok(stats.f1Champs.size >= 2, "more than one driver wins the title");
 }
 
-// The F1 grid turns over as the real one does: about three new faces a year, and a driver lasts
-// about six seasons in it; about nine or ten drivers share the titles over twenty-five years, as in 2000 to 2025.
+// The F1 grid turns over slowly, as teams keep their drivers: a new face or two a year, and a driver
+// lasts about eleven seasons in it; a handful of drivers share the titles over twenty-five years.
 {
   let faces = 0;
   let years = 0;
@@ -111,11 +113,11 @@ const grid = (w: World, at: string) => {
     `F1: ${(faces / years).toFixed(1)} new faces a year, ${lasts.toFixed(1)} seasons each, ${champs.size / 4} champions in 25 years`,
   );
   assert.ok(
-    ages / drivers > 26.5 && ages / drivers < 30,
-    `the F1 grid averages about 28 (${(ages / drivers).toFixed(1)})`,
+    ages / drivers > 27 && ages / drivers < 33,
+    `the F1 grid averages about 31 (${(ages / drivers).toFixed(1)})`,
   );
-  assert.ok(faces / years > 2 && faces / years < 5, "about three new F1 drivers a year");
-  assert.ok(lasts > 4 && lasts < 9, "a driver lasts about six seasons in F1");
+  assert.ok(faces / years > 0.8 && faces / years < 4, "a new F1 driver or two a year");
+  assert.ok(lasts > 7 && lasts < 14, "a driver lasts about eleven seasons in F1");
   assert.ok(champs.size / 4 >= 6 && champs.size / 4 <= 16, "titles go round a handful of drivers");
 }
 
@@ -262,4 +264,92 @@ console.log("world: ok");
         grid(w, `${series} seed ${seed} joined team ${team}`);
         assert.equal(playerOf(w)!.team, team, "you're on the team you signed for");
       }
+}
+
+// Over long careers: no F1 driver under 40 retires, teams drop few, the four leading teams keep the
+// best cars most of the time, and new rules every four years shuffle them more.
+{
+  let dropped = 0;
+  let seats = 0;
+  let leaders = 0;
+  let places = 0;
+  const shuffle = { rules: [0, 0], quiet: [0, 0] };
+  for (let seed = 1; seed <= 8; seed++) {
+    let w = create(seed, "pro", 6);
+    for (let y = 0; y < 24; y++) {
+      const { world } = finish(w);
+      const cars = world.cars.pro;
+      const moved = cars.reduce((n, c, t) => n + Math.abs(c - w.cars.pro[t]!), 0);
+      const kind = shuffle[rulesIn(w.year + 1) === 0 ? "rules" : "quiet"];
+      [kind[0], kind[1]] = [kind[0]! + moved, kind[1]! + 1];
+      const best = cars.map((_, t) => t).sort((a, b) => cars[b]! - cars[a]!);
+      for (const t of best.slice(0, 4))
+        [leaders, places] = [leaders + +(t >= 1 && t <= 4), places + 1];
+      const mine = playerOf(world)!;
+      const n = next(world, offers(world)[0] ?? (mine.until > world.year ? undefined : "retire"));
+      for (const p of world.pilots.filter(
+        (p) => p.series === "pro" && p.team >= 0 && p.retired === undefined && !p.player,
+      )) {
+        seats++;
+        const q = n.pilots.find((x) => x.id === p.id)!;
+        // Out of contract and not kept (those who walked count too).
+        if (p.until <= world.year && (q.team !== p.team || q.series !== "pro")) dropped++;
+      }
+      for (const p of n.pilots)
+        if (p.series === "pro" && p.retired !== undefined && !p.player)
+          assert.ok(p.age >= RETIRE_AT, `${p.name} retired at ${p.age}`);
+      w = n;
+      if (playerOf(w)!.retired !== undefined) break;
+      grid(w, `seed ${seed} year ${w.year}`);
+    }
+  }
+  const per = (k: number[]) => k[0]! / k[1]!;
+  console.log(
+    `F1: ${((100 * dropped) / seats).toFixed(1)}% dropped a year, top four hold ${((100 * leaders) / places).toFixed(1)}% of the best cars, cars move ${per(shuffle.rules).toFixed(2)} at new rules, ${per(shuffle.quiet).toFixed(2)} otherwise`,
+  );
+  assert.ok(dropped / seats < 0.1, "teams drop few drivers");
+  assert.ok(leaders / places >= 0.85, "the leading four stay on top");
+  assert.ok(leaders < places, "a lower team breaks in now and then");
+  assert.ok(per(shuffle.rules) > 1.5 * per(shuffle.quiet), "new rules shuffle the cars");
+  assert.deepEqual([2026, 2029, 2030, 2034].map(rulesIn), [0, 1, 0, 0]);
+}
+
+// BMW starts fifth; winning year after year brings its car to the leaders', finishing last doesn't.
+{
+  const rankOf = (w: World) => 1 + w.cars.pro.filter((c) => c > w.cars.pro[0]!).length;
+  assert.equal(rankOf(create(1, "pro", 0)), 5, "BMW's car starts fifth");
+  const run = (seed: number, win: boolean) => {
+    let w = create(seed, "pro", 0);
+    const ranks: number[] = [];
+    for (let y = 0; y < 10; y++) {
+      const me = playerOf(w)!;
+      me.until = w.year + 2;
+      w = next(finish(w, { series: "pro", points: { [me.id]: win ? 500 : -1 } }).world);
+      ranks.push(rankOf(w));
+    }
+    return ranks;
+  };
+  const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
+  const late = (win: boolean) =>
+    seeds.flatMap((s) => run(s, win).slice(4)).filter((r) => r <= 4).length / (seeds.length * 6);
+  const [won, lost] = [late(true), late(false)];
+  console.log(
+    `BMW in the top four, seasons 6 to 11: ${(100 * won).toFixed(0)}% winning, ${(100 * lost).toFixed(0)}% last`,
+  );
+  assert.ok(won > 0.75, "winning develops the car");
+  assert.ok(lost < 0.1, "finishing last doesn't");
+}
+
+// A world saved before development and free agents carries on, its cars changing gradually.
+{
+  const old = create(9, "pro", 2);
+  old.cars.pro = old.cars.pro.map((_, t) => t / old.cars.pro.length);
+  delete old.dev;
+  const saved = JSON.parse(JSON.stringify(old)) as World;
+  const w = next(finish(saved).world);
+  grid(w, "old save");
+  assert.equal(w.year, saved.year + 1);
+  assert.equal(w.log.length, 1);
+  assert.equal(w.dev!.length, LEVELS.pro.teams.length);
+  w.cars.pro.forEach((c, t) => assert.ok(Math.abs(c - saved.cars.pro[t]!) < 0.15, "no jump"));
 }

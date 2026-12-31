@@ -1,7 +1,9 @@
 // The career's totals: titles, wins, podiums, points and best finish over every season so far, who
 // you drive for now and until when, and each season's line.
 import { LEVELS } from "@/race";
-import { playerOf, summary, type World } from "@/world";
+import { playerOf, rulesIn, summary, type World } from "@/world";
+
+const nth = (n: number) => `${n}${["th", "st", "nd", "rd"][n < 4 ? n : 0]}`;
 
 export default function CareerStats({ world }: { world: World }) {
   const me = playerOf(world)!;
@@ -14,6 +16,10 @@ export default function CareerStats({ world }: { world: World }) {
     ["Points", s.points],
     ["Best finish", s.best ? `P${s.best}` : "–"],
   ];
+  const rules = rulesIn(world.year);
+  // Where your team stands among its series', 1 the best.
+  const place = (xs: number[]) => 1 + xs.filter((x) => x > xs[me.team]!).length;
+  const cars = world.cars[me.series];
   return (
     <section aria-label="Career stats" className="mt-5">
       <p className="disp text-xl">Career</p>
@@ -27,6 +33,16 @@ export default function CareerStats({ world }: { world: World }) {
         )}
         .
       </p>
+      {me.retired === undefined && (
+        <p className="mt-1 text-sm text-soft">
+          {rules
+            ? `F1's next big rule change is in ${rules} ${rules > 1 ? "years" : "year"}.`
+            : "New F1 rules have just arrived."}{" "}
+          {me.series === "pro"
+            ? `Your car is ${nth(place(cars))} best of ${cars.length}, your team's development ${nth(place(world.dev ?? cars))}.`
+            : `${LEVELS[me.series].series} cars are all much alike.`}
+        </p>
+      )}
       <dl className="mt-3 grid grid-cols-3 gap-1.5 sm:grid-cols-6">
         {tiles.map(([k, v]) => (
           <div key={k} className="rounded-md px-2 py-2 ring-1 ring-paper/25">
