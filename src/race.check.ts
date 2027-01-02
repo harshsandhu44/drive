@@ -1693,6 +1693,7 @@ for (const id of [11, 0]) {
   put(lapped, 3900, 2);
   // Slow enough that it can't Overtake its way back past on the straights.
   lead.pace = 0.6;
+  lead.form = 0.92;
   const at = (r: typeof lead) => r.p * LENGTH;
   let blue = 0;
   run(race, 120, () => {
@@ -1708,7 +1709,7 @@ for (const id of [11, 0]) {
 {
   // Not the usual seed: on that one your car is just ahead of the leader on the road when lapped
   // cars are released, so it isn't a lap down yet.
-  const race = incident([0, 2, 4, 6, 8, 10, 12, 14], 8);
+  const race = incident([0, 2, 4, 6, 8, 10, 12, 14], 2);
   const me = race.racers.find((r) => r.id === 0)!;
   const drive = (secs: number, until = () => false) => {
     for (let f = 0; f < secs / DT && !until(); f++) tick(race, aiInput(me, race), DT);

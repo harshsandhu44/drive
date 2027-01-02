@@ -3255,7 +3255,8 @@ export function towCar(race: Race, r: Racer) {
   let gap = TOW_M;
   for (const o of race.racers) {
     const d = ahead(r.p * LENGTH, o.p * LENGTH);
-    if (o === r || o.out || o.pit || o.pitting || o.car.v < 10 || d >= gap) continue;
+    // Nor one moving over for a blue flag, or it'd be followed rather than passed.
+    if (o === r || o.out || o.pit || o.pitting || o.blue || o.car.v < 10 || d >= gap) continue;
     if (d <= 2 * CAR_HALF_LENGTH) continue;
     if (Math.abs(lateral(o.car.x, o.car.y, o.p)) > HALF[atDist(o.p * LENGTH)]!) continue;
     [best, gap] = [o, d];
