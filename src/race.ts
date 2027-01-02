@@ -1504,7 +1504,12 @@ export function aiInput(r: Racer, race: Race): Input {
   const e = race.track.dirAt(r.p) - car.h;
   const astray = Math.atan2(Math.sin(e), Math.cos(e));
   const spun = Math.abs(car.v) < 10 || Math.abs(car.slip ?? 0) > 0.8;
-  if (!r.pitting && Math.abs(astray) > (r.spun ? 0.5 : 1.2) && (r.spun || spun))
+  // Or stopped off the tarmac at an angle, nose to a wall, where there's no steering out forwards.
+  const walled =
+    Math.abs(car.v) < 1 &&
+    Math.abs(astray) > 0.5 &&
+    Math.abs(lateral(car.x, car.y, r.p)) > HALF[atDist(r.p * LENGTH)]!;
+  if (!r.pit && (r.spun ? Math.abs(astray) > 0.5 : (Math.abs(astray) > 1.2 && spun) || walled))
     return turnRound(r, race, astray);
   r.spun = undefined;
   const look = r.p * LENGTH + 10 + Math.abs(car.v) * 0.25;
@@ -1783,13 +1788,18 @@ export function aiInput(r: Racer, race: Race): Input {
   // side with more room, whatever's coming.
   if (!r.pitting)
     for (const o of race.racers) {
-      const stopped = o !== r && !o.out && !o.pit && o.car.v < 1 && !r.held && car.v > 5;
-      if (!(o.wreck || stopped) || fwd(m, o.p * LENGTH) > 150) continue;
+      // One spinning or turning round is as good as stopped, whatever its speed reads.
+      const spun = !!o.spun || o.car.yaw !== undefined;
+      const stopped = o !== r && !o.out && !o.pit && (o.car.v < 1 || spun) && !r.held && car.v > 5;
+      const d = fwd(m, o.p * LENGTH);
+      if (!(o.wreck || stopped) || d > 150) continue;
       const lo = lateral(o.car.x, o.car.y, o.p);
       // A car across the track takes more of it.
       const across = Math.abs(Math.sin(o.car.h - race.track.dirAt(o.p)));
       const room = SPACE + (CAR_HALF_LENGTH - CAR_HALF_WIDTH) * across;
       if (Math.abs(to - lo) < room) to = lo + (lo > 0 ? -1 : 1) * room;
+      // And slowing for a spun one until clear of it to the side.
+      if (spun && Math.abs(now - lo) < room) want = Math.min(want, behind(0, d, g));
     }
   // Held off the line, a legend backs off to the centreline's speed rather than run wide.
   if (held && !slip) want = Math.min(want, limitAt(at, paced));
@@ -4079,7 +4089,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
       if (race.track.CROSSOVER && round > 300) continue;
       // How fast they were closing, along the line between them.
       const [vx, vy] = [x.car.v, y.car.v];
-      if (!bump(x.car, y.car)) continue;
+      if (!bump(x.car, y.car, !x.pit && !y.pit)) continue;
       x.touchT = y.touchT = race.t;
       const flat = [x.puncture, y.puncture];
       impact(race, x, vx - x.car.v, SMASH);

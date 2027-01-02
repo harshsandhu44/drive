@@ -893,12 +893,13 @@ function boxOut(car: Car, x: number, y: number, fx: number, fy: number, a: numbe
 export const CAR_HALF_LENGTH = 2.75;
 // Closing speed (m/s) above which a hit spins, the spin it gives for each m/s and metre of lever,
 // and the most.
-const SOLID = 7;
+const SOLID = 10;
 const TWIST = 0.5;
 const MAX_YAW = 8;
 // The most a knock turns a car's path (radians).
 const SHOVE = 0.1;
-export function bump(a: Car, b: Car) {
+// `loose` false leaves both on their paths, as in the pit lane.
+export function bump(a: Car, b: Car, loose = true) {
   if (Math.abs(a.x - b.x) > 6.1 || Math.abs(a.y - b.y) > 6.1) return false;
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   // How far a car reaches along the unit axis (ux, uy).
@@ -941,7 +942,7 @@ export function bump(a: Car, b: Car) {
   const course = (c: Car) => c.h - (c.slip ?? 0);
   const into = (c: Car) => c.v * (Math.cos(course(c)) * nx + Math.sin(course(c)) * ny);
   const closing = into(a) - into(b);
-  if (closing > 0)
+  if (loose && closing > 0)
     for (const [c, way] of [
       [a, -1],
       [b, 1],
