@@ -1102,7 +1102,7 @@ export type Racer = {
   rolled: number;
   // Turning a spun car round (see turnRound): since when, whether it has pulled out, and backing
   // up or not, since when.
-  spun?: { since: number; going: boolean; back: boolean; t: number };
+  spun?: { since: number; going: boolean; back: boolean; t: number; way: number };
   // A pass in progress into the braking zone it's rolled for, pressed on with (see aiInput).
   commit: boolean;
   zoned: boolean;
@@ -1502,10 +1502,10 @@ export function aiInput(r: Racer, race: Race): Input {
   }
   // Spun: the nose well off the way the track goes.
   const e = race.track.dirAt(r.p) - car.h;
-  const off = Math.atan2(Math.sin(e), Math.cos(e));
+  const astray = Math.atan2(Math.sin(e), Math.cos(e));
   const spun = Math.abs(car.v) < 10 || Math.abs(car.slip ?? 0) > 0.8;
-  if (!r.pitting && Math.abs(off) > (r.spun ? 0.5 : 1.2) && (r.spun || spun))
-    return turnRound(r, race, off);
+  if (!r.pitting && Math.abs(astray) > (r.spun ? 0.5 : 1.2) && (r.spun || spun))
+    return turnRound(r, race, astray);
   r.spun = undefined;
   const look = r.p * LENGTH + 10 + Math.abs(car.v) * 0.25;
   const i = atDist(look);
@@ -1786,7 +1786,10 @@ export function aiInput(r: Racer, race: Race): Input {
       const stopped = o !== r && !o.out && !o.pit && o.car.v < 1 && !r.held && car.v > 5;
       if (!(o.wreck || stopped) || fwd(m, o.p * LENGTH) > 150) continue;
       const lo = lateral(o.car.x, o.car.y, o.p);
-      if (Math.abs(to - lo) < SPACE) to = lo + (lo > 0 ? -1 : 1) * SPACE;
+      // A car across the track takes more of it.
+      const across = Math.abs(Math.sin(o.car.h - race.track.dirAt(o.p)));
+      const room = SPACE + (CAR_HALF_LENGTH - CAR_HALF_WIDTH) * across;
+      if (Math.abs(to - lo) < room) to = lo + (lo > 0 ? -1 : 1) * room;
     }
   // Held off the line, a legend backs off to the centreline's speed rather than run wide.
   if (held && !slip) want = Math.min(want, limitAt(at, paced));
@@ -1823,7 +1826,7 @@ export function aiInput(r: Racer, race: Race): Input {
 function turnRound(r: Racer, race: Race, off: number): Input {
   const { LENGTH, ahead, lateral } = race.track;
   const { car } = r;
-  const s = (r.spun ??= { since: race.t, going: false, back: false, t: race.t });
+  const s = (r.spun ??= { since: race.t, going: false, back: false, t: race.t, way: 0 });
   // Still sliding: brake, steering into it.
   if (Math.abs(car.v) > 10) return { gas: false, brake: true, steer: -Math.sign(car.slip ?? 0) };
   if (!s.going) {
@@ -1839,12 +1842,13 @@ function turnRound(r: Racer, race: Race, off: number): Input {
     if (coming || Math.abs(car.v) > 0.5)
       return { gas: car.v < -0.5, brake: car.v > 0.5, steer: 0 };
     [s.going, s.t] = [true, race.t];
+    // Facing nearly dead backwards, turn through the middle of the track.
+    s.way = Math.sign(lateral(car.x, car.y, r.p)) || 1;
   }
   // Backs up after a second getting nowhere forwards, and for 1.5 s at most.
   if (!s.back && Math.abs(car.v) > 2) s.t = race.t;
   if (race.t - s.t > (s.back ? 1500 : 1000)) [s.back, s.t] = [!s.back, race.t];
-  // Facing nearly dead backwards, turn through the middle of the track.
-  const way = Math.sign(Math.abs(off) < 2.6 ? off : lateral(car.x, car.y, r.p)) || 1;
+  const way = Math.abs(off) < 2.6 ? Math.sign(off) : s.way;
   return s.back
     ? { gas: false, brake: car.v > -6, steer: -way }
     : { gas: car.v < 7, brake: false, steer: way };

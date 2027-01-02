@@ -2653,4 +2653,29 @@ for (const [name, lead] of [
   assert.notEqual(steer(2750), 0, "back on the next straight");
 }
 
+// A spun computer car, sideways or backwards on a straight with traffic coming, waits for it to go
+// by, turns itself round and rejoins without being hit.
+for (const turn of [Math.PI / 2, -Math.PI / 2, Math.PI]) {
+  const race = incident([4, 10, 11, 12]);
+  const rs = race.racers;
+  for (const [i, r] of rs.entries()) {
+    const m = i ? 500 - 40 * i : 600;
+    const [x, y] = pointAt(m, 0);
+    const h = dirAt(m / LENGTH) + (i ? 0 : turn);
+    Object.assign(r.car, { x, y, h, v: i ? 60 : 0 });
+    [r.p, r.dist, r.launch] = [nearest(x, y).p, m, 0];
+  }
+  const a = rs[0]!;
+  const facing = () => Math.cos(a.car.h - dirAt(a.p));
+  let secs = 0;
+  let passed = false;
+  for (; secs < 40 && !(facing() > 0.9 && a.car.v > 20); secs += DT) {
+    run(race, DT);
+    passed ||= rs.slice(1).every((o) => o.dist > a.dist);
+    assert.ok(passed || Math.abs(a.car.v) < 1, `waits for the traffic (${a.car.v} at ${secs})`);
+    assert.equal(a.touchT, -Infinity, `nobody hits it (${secs.toFixed(1)} s)`);
+  }
+  assert.ok(passed && secs < 25, `and rejoins (${secs.toFixed(1)} s from ${turn.toFixed(1)})`);
+}
+
 console.log("race: ok");
