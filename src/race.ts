@@ -1701,7 +1701,9 @@ export function aiInput(r: Racer, race: Race): Input {
       if (!tow || gap(tow) > PULL) r.lane = 0;
     // Shown the blue flag, over to the side away from the faster car.
     to = lat(r.blue ? r.blue * SPACE : r.lane || r.defend);
-    if (tow && !r.lane) to = Math.max(-room, Math.min(room, lateral(tow.car.x, tow.car.y, tow.p)));
+    // Further in from the edge than a lane, as it's only after the wake, which is wide.
+    if (tow && !r.lane)
+      to = Math.max(1 - room, Math.min(room - 1, lateral(tow.car.x, tow.car.y, tow.p)));
     // Behind a car where it is now, at a safe distance: looking far enough ahead to stop for a
     // queue at a hairpin.
     const front = ahead(mine, 0, 120);
