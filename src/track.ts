@@ -95,15 +95,28 @@ export const CAR_HALF_WIDTH = 1.3;
 export const onGrass = (edge: number) => edge > 0;
 export const allFourOff = (edge: number) => edge > CAR_HALF_WIDTH;
 
-export type Car = { x: number; y: number; h: number; v: number };
+// h is where the nose points. A sliding car travels elsewhere: `slip` is how far the nose is
+// turned from the direction of travel (radians, positive to the right; unset is 0), and v is the
+// speed along the direction of travel. `load` is how much of the grip cornering has built up to
+// (-1 to 1, unset is 0). Anything that puts a car somewhere new clears both.
+export type Car = { x: number; y: number; h: number; v: number; slip?: number; load?: number };
 // `ot` fires Overtake Mode while it's ready.
 // `boost` is held: full deployment wherever you are (race.ts battery).
-export type Input = { gas: boolean; brake: boolean; steer: number; ot?: boolean; boost?: boolean };
+// `stability` false drives the raw car; unset (computer cars, auto drive, the Safety Car) is on.
+export type Input = {
+  gas: boolean;
+  brake: boolean;
+  steer: number;
+  ot?: boolean;
+  boost?: boolean;
+  stability?: boolean;
+};
 
 // Roughly F1. Drag cancels the throttle at the top speed, which is lower on grass. Downforce
 // makes braking and cornering grip grow with the square of speed, and grip caps how fast the car
-// can turn: arrive too fast and it runs wide however hard you steer. Holding the brake brings
-// the car to a stop and then reverses it.
+// can turn: arrive too fast and it runs wide however hard you steer. Braking, throttle and
+// cornering share that grip (a friction ellipse): braking costs turning, and hard throttle at
+// low speed steps the rear out. Holding the brake brings the car to a stop and then reverses it.
 // ponytail: tuned against the ideal lap in track.check.ts. These are the knobs if it drives wrong.
 export const TOP = 95;
 const GRASS_TOP = 30;
@@ -113,7 +126,29 @@ const TURN = 2.4;
 const REVERSE = 8;
 const REVERSE_TOP = 10;
 const DOWNFORCE = 0.0035;
-const GRIP = 24;
+const GRIP = 24.45;
+// The friction ellipse. Full braking takes ELLIPSE of the grip sideways too. With stability on,
+// the brakes are eased to make room for the cornering asked for, never below BRAKE_MIN of full,
+// and the throttle likewise to THROTTLE_MIN.
+const ELLIPSE = 0.9;
+// The tyres take up cornering load over about this long, in seconds: a dab at the wheel doesn't
+// cost any brakes.
+const LOAD = 0.15;
+const BRAKE_MIN = 0.5;
+const THROTTLE_MIN = 0.5;
+// The share of the rear's grip full throttle takes at a standstill, none by TRACTION_V.
+const TRACTION = 0.9;
+const TRACTION_V = 55;
+// Sliding: how fast the rear comes round for each unit over the limit, how fast the car grips up
+// again (and with opposite lock), the speed a slide scrubs off, and the most a stable car slides.
+const SPIN = 8;
+const CATCH = 3;
+const COUNTER = 6;
+const SCRUB = 15;
+const STABLE_SLIP = 0.1;
+const EASE = 4;
+// What's left of braking while cornering at a share q of the grip, as the stability aid has it.
+const brakeShare = (q: number) => Math.max(BRAKE_MIN, Math.sqrt(Math.max(0, 1 - q * q)));
 export const brakeAt = (v: number) => 15 + DOWNFORCE * v * v;
 export const gripAt = (v: number) => GRIP + DOWNFORCE * v * v;
 
@@ -131,24 +166,71 @@ export function step(
   drive = 1,
 ) {
   const v = car.v;
+  const stable = input.stability !== false;
+  let slip = car.slip ?? 0;
+  // The grip the cornering asked for takes, as a share of what there is. None while the wheel's
+  // turned into a slide: that's catching it.
+  const counter = input.steer * slip < 0 ? Math.abs(input.steer) : 0;
+  const ask = (speed: number) =>
+    input.steer * TURN * Math.max(-1, Math.min(1, (v < 0 ? -speed : speed) / 12));
+  const grip = (speed: number) => (gripAt(speed) * g) / Math.max(speed, 1);
+  const lean = counter ? 0 : Math.max(-1, Math.min(1, ask(Math.abs(v)) / grip(Math.abs(v))));
+  const load = (car.load ?? 0) + (lean - (car.load ?? 0)) * (1 - Math.exp(-dt / LOAD));
+  car.load = load;
+  const q = counter ? 0 : Math.abs(load);
+  // Each pedal brakes while the car rolls the other way, then drives.
+  const braking = (input.brake && v > 0.5) || (input.gas && v < -0.5);
+  const pedal = braking ? (stable ? brakeShare(q) : 1) : 0;
+  // How much of the rear's grip the throttle takes.
+  let rear = 0;
+  let throttle = 1;
+  if (input.gas && v >= -0.5) {
+    rear = (TRACTION * Math.max(0, 1 - Math.abs(v) / TRACTION_V) * drive) / g;
+    if (stable && rear > 0) {
+      throttle = Math.max(THROTTLE_MIN, Math.min(1, Math.sqrt(1 - q * q) / rear));
+      rear *= throttle;
+    }
+  }
+
   const drag = v > 0 ? ACCEL / (grass ? GRASS_TOP : top) ** 2 : REVERSE / REVERSE_TOP ** 2;
   let a = -drag * v * Math.abs(v);
-  // Each pedal brakes while the car rolls the other way, then drives.
-  if (input.gas) a += v < -0.5 ? brakeAt(v) * g : ACCEL * drive;
-  if (input.brake) a -= v > 0.5 ? brakeAt(v) * g : REVERSE;
+  // Spun past sideways, the throttle can't drive the car on and the tyres only drag.
+  const backwards = Math.cos(slip) < 0;
+  if (input.gas) a += v < -0.5 ? brakeAt(v) * g * pedal : backwards ? 0 : ACCEL * drive * throttle;
+  if (input.brake) a -= v > 0.5 ? brakeAt(v) * g * pedal : REVERSE;
   if (!input.gas && !input.brake) a -= COAST * Math.sign(v);
+  // A slide scrubs speed off, down to a stop.
+  const scrub = SCRUB * (backwards ? 1 : Math.abs(Math.sin(slip))) * g * dt;
   car.v = v + a * dt;
+  car.v -= Math.sign(car.v) * Math.min(scrub, Math.abs(car.v));
   // Coasting stops at zero rather than rolling the other way.
   if (!input.gas && !input.brake && Math.sign(car.v) !== Math.sign(v)) car.v = 0;
-  // Steering needs some speed to bite, and grip caps the turn rate. Going backwards turns the
-  // nose the other way, like a real car.
+
+  // Steering needs some speed to bite, and grip caps the turn rate, less what the brakes are
+  // using. Going backwards turns the nose the other way, like a real car.
   const speed = Math.abs(car.v);
-  const cap = (gripAt(speed) * g) / Math.max(speed, 1);
-  const turn = input.steer * TURN * Math.max(-1, Math.min(1, car.v / 12));
-  car.h += Math.max(-cap, Math.min(cap, turn)) * dt;
-  car.x += Math.cos(car.h) * car.v * dt;
-  car.y += Math.sin(car.h) * car.v * dt;
-  return turn / cap;
+  const cap = grip(speed) * Math.sqrt(1 - (pedal * ELLIPSE) ** 2);
+  const turn = ask(speed);
+  // Opposite lock catches the slide rather than bending the path.
+  const path =
+    Math.max(-cap, Math.min(cap, turn)) * (counter ? Math.max(0, 1 - Math.abs(slip) / 0.3) : 1);
+  const course = car.h - slip + path * dt;
+  // Past the limit of the rear it comes round, the way it's already sliding or else the way it's
+  // turning. Lifting or opposite lock turns the nose back to the way it's travelling, and under
+  // 1 m/s it snaps there.
+  const excess = car.v > 0 && rear > 0 ? Math.max(0, Math.hypot(q, rear) - 1) : 0;
+  if (excess > 0 && !counter) slip += SPIN * excess * Math.sign(slip || turn) * dt;
+  else slip *= Math.exp(-(CATCH + COUNTER * counter) * dt);
+  // Stability switched on mid-slide eases it in rather than snapping the nose round.
+  const most = stable ? Math.max(STABLE_SLIP, Math.abs(car.slip ?? 0) - EASE * dt) : Math.PI;
+  slip = Math.max(-most, Math.min(most, slip));
+  if (speed < 1 || Math.abs(slip) < 1e-3) slip = 0;
+  car.h = course + slip;
+  car.slip = slip;
+  car.x += Math.cos(course) * car.v * dt;
+  car.y += Math.sin(course) * car.v * dt;
+  const over = turn / cap;
+  return Math.sign(over || slip) * Math.max(Math.abs(over), Math.abs(slip) * 12);
 }
 
 // Shown in the HUD.
@@ -323,8 +405,9 @@ export function buildTrack(def: TrackDef) {
       ? Math.max(Math.abs(k), circle(PATH[(i - 4 + N) % N]!, PATH[i]!, PATH[(i + 4) % N]!))
       : Math.abs(k),
   );
-  // The profile for tyres with grip g (1 new): grip and braking both scale with it. Along the
-  // centreline unless given another line's curvature and distances.
+  // The profile for tyres with grip g (1 new): grip and braking both scale with it, and braking
+  // gives up what the cornering there is using. Along the centreline unless given another line's
+  // curvature and distances.
   const profile = (g: number, sharp = SHARP, cum = CUM) => {
     const corner = sharp.map((_, i) => {
       let k = 0;
@@ -338,7 +421,9 @@ export function buildTrack(def: TrackDef) {
       for (let i = N - 1; i >= 0; i--) {
         const next = limit[(i + 1) % N]!;
         const ds = cum[i + 1]! - cum[i]!;
-        limit[i] = Math.min(corner[i]!, Math.sqrt(next * next + 2 * g * brakeAt(next) * ds));
+        const q = Math.min(1, (next * next * sharp[(i + 1) % N]!) / (g * gripAt(next)));
+        const brake = g * brakeAt(next) * brakeShare(q);
+        limit[i] = Math.min(corner[i]!, Math.sqrt(next * next + 2 * brake * ds));
       }
     return limit;
   };
@@ -730,10 +815,14 @@ export const startCar = (track: Track): Car => {
 function hit(car: Car, nx: number, ny: number, depth: number) {
   car.x += nx * depth;
   car.y += ny * depth;
-  const dx = Math.cos(car.h);
-  const dy = Math.sin(car.h);
+  const course = car.h - (car.slip ?? 0);
+  const dx = Math.cos(course);
+  const dy = Math.sin(course);
   const along = dx * nx + dy * ny;
   if (along * car.v >= 0) return;
+  // A knock ends a slide, with the nose the way the car was travelling.
+  car.h = course;
+  car.slip = 0;
   if (Math.abs(along) > 0.7) {
     car.v *= -0.25;
     return;

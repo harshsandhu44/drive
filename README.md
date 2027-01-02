@@ -9,6 +9,7 @@ built with Next.js and three.js.
 - Four levels: Amateur (F3), Intermediate (F2), Pro (F1) and Legends (champions)
 - Career mode: pick a series and team, then race season after season as drivers age, retire, change team and move up the series, with contract offers and extensions between seasons
 - Race strategy: build each plan stint by stint on the grid or from the pause menu, and the pit wall keeps to it
+- Handling with shared grip: understeer, power slides and a Stability setting to tame them or turn off
 - Keyboard or touch controls, with your records saved in the browser
 
 ## Controls

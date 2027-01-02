@@ -145,7 +145,13 @@ const TRACK = "drive-track";
 const SOUND = "monza-sound";
 // The driving aids, as in the F1 games (assist.ts).
 const SETTINGS = "drive-settings";
-type Settings = { line: Line; brakes: boolean; assist: boolean; mix: Mix };
+type Settings = {
+  line: Line;
+  brakes: boolean;
+  assist: boolean;
+  stability: boolean;
+  mix: Mix;
+};
 const MIX_NAMES: Record<keyof Mix, string> = {
   engine: "Engine",
   cars: "Other cars",
@@ -154,7 +160,13 @@ const MIX_NAMES: Record<keyof Mix, string> = {
   tyres: "Tyres",
   radio: "Radio",
 };
-const AIDS: Settings = { line: "off", brakes: false, assist: true, mix: MIX };
+const AIDS: Settings = {
+  line: "off",
+  brakes: false,
+  assist: true,
+  stability: true,
+  mix: MIX,
+};
 const LEVEL = "monza-level";
 // The race distance, as an index into DISTANCES. The v1 key held a lap count: 5, 10, 15 or 20.
 const DIST = "drive-distance";
@@ -326,6 +338,10 @@ const RULES: [string, string][] = [
   [
     "Start",
     "You start at the back, or qualify for your slot. Quick qualifying is one flying lap on softs from a rolling start, and the grid lines up by lap time. Track limits, the pit lane or abandoning the lap leaves you without a time, still at the back. Full qualifying is Q1, Q2 and Q3 on the clock with the whole field on track: go out from the garage when you like, on new softs, and only a lap started before the flag counts. The slowest six go out after Q1 and Q2 (seven with F1's 24 cars), and the last ten fight for pole. Each car has five sets of softs for the session: go out on a new one or a used one, as worn as you left it. The track rubbers in and gets quicker. Track limits only cost you the lap. Press E (or Team) and the team drives your out-lap, handing the car back with a countdown just before the line; on a push lap, E brings you in. While it drives, F (or Skip) fast-forwards to the countdown, or to the garage. The battery only deploys on push laps, so every one starts full. Cars on a push lap get room, and holding one up is impeding: a warning, then three places on the grid each time. A car stopped on track brings the red flag: the clock stops and everyone's back in the garage. In the garage you can fast-forward the clock. Go when the lights go out. Amateur races the F3 grid, intermediate F2 and pro F1: on the racing line, with the fewest mistakes and a little more grip than your car. Legends is the world champions: no mistakes, and a perfect race only just keeps up.",
+  ],
+  [
+    "Handling",
+    "Braking, throttle and cornering share the tyres' grip: brake while turning and the car turns less, turn in too fast and it runs wide, boot it out of a slow corner and the rear steps out. Steer into a slide or lift to catch it. The Stability setting (on by default) eases your inputs near the limit so they won't spin you; turn it off for the raw car.",
   ],
   [
     "Tyres & pits",
@@ -1832,7 +1848,14 @@ export default function Drive() {
         // Before your tick: a lap that ends after every computer car's would otherwise already
         // read as over, and the classification would never come.
         const over = quali?.every((q) => q.done);
-        const raw = { gas, brake, steer, ot, boost: p.boost || keys.has("boost") };
+        const raw = {
+          gas,
+          brake,
+          steer,
+          ot,
+          boost: p.boost || keys.has("boost"),
+          stability: aidsRef.current.stability,
+        };
         const sess = race.session;
         // Simulating: the team drives your car through SKIP frames first.
         if (simming)
@@ -3023,6 +3046,15 @@ export default function Drive() {
                   [true, "On"],
                 ]}
                 pick={(on) => aid({ assist: on })}
+              />
+              <Choice
+                name="Stability"
+                value={aids.stability}
+                options={[
+                  [false, "Off"],
+                  [true, "On"],
+                ]}
+                pick={(stability) => aid({ stability })}
               />
               <Choice
                 name="Sound"

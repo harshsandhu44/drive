@@ -1,0 +1,1 @@
+2027-01-02 | car-handling | Linus (Engineer), Marple (QA), Consigliere (Reviewer) | bugs QA sent back: with Stability off a held spin locked at 180° and accelerated backwards | user corrections: none | wasted effort: a long tuning sweep; LOAD 0.2 was committed and then reverted because crashes rose from 4 to 17.
