@@ -125,7 +125,7 @@ const TURN = 2.4;
 const REVERSE = 8;
 const REVERSE_TOP = 10;
 const DOWNFORCE = 0.0035;
-const GRIP = 24;
+const GRIP = 24.45;
 // The friction ellipse. Full braking takes ELLIPSE of the grip sideways too. With stability on,
 // the brakes are eased to make room for the cornering asked for, never below BRAKE_MIN of full,
 // and the throttle likewise to THROTTLE_MIN.
