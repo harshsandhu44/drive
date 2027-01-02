@@ -949,8 +949,7 @@ export function bump(a: Car, b: Car) {
       const [rx, ry] = [px - c.x, py - c.y];
       const lever = way * (rx * ny - ry * nx);
       // The knock across its path.
-      const across =
-        way * 0.6 * closing * (Math.cos(course(c)) * ny - Math.sin(course(c)) * nx);
+      const across = way * 0.6 * closing * (Math.cos(course(c)) * ny - Math.sin(course(c)) * nx);
       if (closing > SOLID && rx * Math.cos(c.h) + ry * Math.sin(c.h) < -0.5)
         if (Math.abs(lever) > 0.3) {
           const yaw = (c.yaw ?? 0) + lever * closing * TWIST;

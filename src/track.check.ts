@@ -361,8 +361,8 @@ for (let turn = 0; turn < 2 * Math.PI; turn += Math.PI / 16)
       [60, 56],
       [40, 40],
     ]) {
-      const a = rolling(va!);
-      const b = { x: 3 * Math.cos(from), y: 3 * Math.sin(from), h: turn, v: vb! };
+      const a: Car = rolling(va!);
+      const b: Car = { x: 3 * Math.cos(from), y: 3 * Math.sin(from), h: turn, v: vb! };
       const closing = va! * Math.cos(from) - vb! * Math.cos(turn - from);
       if (!bump(a, b)) continue;
       // SAT can push along another line than the centres', so only sure taps are held to it.

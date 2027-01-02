@@ -1839,8 +1839,7 @@ function turnRound(r: Racer, race: Race, off: number): Input {
         o.car.v > 5 &&
         ahead(o.p * LENGTH, r.p * LENGTH) < 10 + o.car.v * secs,
     );
-    if (coming || Math.abs(car.v) > 0.5)
-      return { gas: car.v < -0.5, brake: car.v > 0.5, steer: 0 };
+    if (coming || Math.abs(car.v) > 0.5) return { gas: car.v < -0.5, brake: car.v > 0.5, steer: 0 };
     [s.going, s.t] = [true, race.t];
     // Facing nearly dead backwards, turn through the middle of the track.
     s.way = Math.sign(lateral(car.x, car.y, r.p)) || 1;
