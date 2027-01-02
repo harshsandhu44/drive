@@ -190,13 +190,13 @@ export function assist(race: Race, me: Racer, input: Input): Input {
   // Not past the turn-in coming, or it'd steer into the corner for you.
   const look = m + Math.max(10, Math.min(10 + car.v * 0.5, zone ? turn : Infinity));
   const i = atDist(look);
-  to = Math.max(-HALF[i]! + 1.5, Math.min(HALF[i]! - 1.5, to));
+  let aimed = Math.max(-HALF[i]! + 1.5, Math.min(HALF[i]! - 1.5, to));
   const blocked = others.some((o) => {
     // Alongside on track, a lap apart or not.
     if (Math.abs(gap(o)) > 2 * CAR_HALF_LENGTH + 2) return false;
     const lo = side(o);
-    return (lo - now) * (to - now) > 0 && Math.abs(lo - now) < 2 * CAR_HALF_WIDTH + 1.5;
+    return (lo - now) * (aimed - now) > 0 && Math.abs(lo - now) < 2 * CAR_HALF_WIDTH + 1.5;
   });
-  if (blocked) to = now;
-  return { ...input, steer: Math.max(-most, Math.min(most, aim(car, pointAt(look, to)))) };
+  if (blocked) aimed = now;
+  return { ...input, steer: Math.max(-most, Math.min(most, aim(car, pointAt(look, aimed)))) };
 }
