@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.24.0](https://github.com/harshsandhu44/drive/compare/v1.23.1...v1.24.0) (2027-01-02)
+
+
+### Features
+
+* **drive:** contact that nudges, spins and bounces cars ([#25](https://github.com/harshsandhu44/drive/issues/25)) ([018cd2e](https://github.com/harshsandhu44/drive/commit/018cd2e552ee0cb1acea69f5ca460fc1a396b4ad))
+* **drive:** easier overtaking, and a steering assist that uses the slipstream ([#22](https://github.com/harshsandhu44/drive/issues/22)) ([0fdb72f](https://github.com/harshsandhu44/drive/commit/0fdb72f3dd15d8f59cd5b054f59c2c6dd75da865))
+* **drive:** real car handling with shared grip and slides ([#24](https://github.com/harshsandhu44/drive/issues/24)) ([79acee7](https://github.com/harshsandhu44/drive/commit/79acee75a365c6313de4424f0952828a74908920))
+
 ## [1.23.1](https://github.com/harshsandhu44/drive/compare/v1.23.0...v1.23.1) (2026-12-31)
 
 
