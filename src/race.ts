@@ -1580,7 +1580,8 @@ export function aiInput(r: Racer, race: Race): Input {
   // it leaves a seeded race's dice alone.
   const zone = CORNERS.findIndex((c) => {
     const d = fwd(m, c.turnIn);
-    return d < 150 || d > LENGTH - 30;
+    // Qualifying and practice have no tow to sit in, and give a pass up sooner.
+    return d < (race.session ? 250 : 150) || d > LENGTH - 30;
   });
   const inZone = zone >= 0;
   const entering = inZone && !r.zoned;
