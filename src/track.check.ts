@@ -216,6 +216,22 @@ for (const [how, input] of [
     held(0, { ...input, stability: false }, 1 / 60, 1 / 60, car);
   assert.ok(!car.slip && secs < 2.5, `a slide is caught by ${how} (${car.slip})`);
 }
+// Spun round with the throttle and lock held, it gains no speed while the nose is past sideways,
+// and lifting gets it straight again.
+for (const from of [0, 10]) {
+  const car = rolling(from);
+  let backwards = 0;
+  for (let i = 0; i < 600; i++) {
+    const [v, was] = [car.v, Math.cos(car.slip ?? 0) < 0];
+    held(0, { gas: true, steer: 1, stability: false }, 1 / 60, 1 / 60, car);
+    if (!was) continue;
+    backwards++;
+    assert.ok(car.v <= v, `a spun car gains no speed (${v} to ${car.v})`);
+  }
+  assert.ok(backwards > 0, "it did spin right round");
+  held(0, { stability: false }, 3, 1 / 60, car);
+  assert.ok(!car.slip, `lifting recovers it (${car.slip})`);
+}
 // Straight-line braking and top speed are the tyres' and drag's alone.
 for (const stability of [true, false]) {
   const stop = held(60, { brake: true, stability }, 1 / 60).car.v;

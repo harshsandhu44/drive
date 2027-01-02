@@ -146,6 +146,7 @@ const CATCH = 3;
 const COUNTER = 6;
 const SCRUB = 15;
 const STABLE_SLIP = 0.1;
+const EASE = 4;
 // What's left of braking while cornering at a share q of the grip, as the stability aid has it.
 const brakeShare = (q: number) => Math.max(BRAKE_MIN, Math.sqrt(Math.max(0, 1 - q * q)));
 export const brakeAt = (v: number) => 15 + DOWNFORCE * v * v;
@@ -193,11 +194,13 @@ export function step(
 
   const drag = v > 0 ? ACCEL / (grass ? GRASS_TOP : top) ** 2 : REVERSE / REVERSE_TOP ** 2;
   let a = -drag * v * Math.abs(v);
-  if (input.gas) a += v < -0.5 ? brakeAt(v) * g * pedal : ACCEL * drive * throttle;
+  // Spun past sideways, the throttle can't drive the car on and the tyres only drag.
+  const backwards = Math.cos(slip) < 0;
+  if (input.gas) a += v < -0.5 ? brakeAt(v) * g * pedal : backwards ? 0 : ACCEL * drive * throttle;
   if (input.brake) a -= v > 0.5 ? brakeAt(v) * g * pedal : REVERSE;
   if (!input.gas && !input.brake) a -= COAST * Math.sign(v);
   // A slide scrubs speed off, down to a stop.
-  const scrub = SCRUB * Math.abs(Math.sin(slip)) * g * dt;
+  const scrub = SCRUB * (backwards ? 1 : Math.abs(Math.sin(slip))) * g * dt;
   car.v = v + a * dt;
   car.v -= Math.sign(car.v) * Math.min(scrub, Math.abs(car.v));
   // Coasting stops at zero rather than rolling the other way.
@@ -213,11 +216,13 @@ export function step(
     Math.max(-cap, Math.min(cap, turn)) * (counter ? Math.max(0, 1 - Math.abs(slip) / 0.3) : 1);
   const course = car.h - slip + path * dt;
   // Past the limit of the rear it comes round, the way it's already sliding or else the way it's
-  // turning. Lifting or opposite lock brings it back. A car that stops stays facing where it is.
+  // turning. Lifting or opposite lock turns the nose back to the way it's travelling, and under
+  // 1 m/s it snaps there.
   const excess = car.v > 0 && rear > 0 ? Math.max(0, Math.hypot(q, rear) - 1) : 0;
   if (excess > 0 && !counter) slip += SPIN * excess * Math.sign(slip || turn) * dt;
   else slip *= Math.exp(-(CATCH + COUNTER * counter) * dt);
-  const most = stable ? STABLE_SLIP : Math.PI;
+  // Stability switched on mid-slide eases it in rather than snapping the nose round.
+  const most = stable ? Math.max(STABLE_SLIP, Math.abs(car.slip ?? 0) - EASE * dt) : Math.PI;
   slip = Math.max(-most, Math.min(most, slip));
   if (speed < 1 || Math.abs(slip) < 1e-3) slip = 0;
   car.h = course + slip;
@@ -815,7 +820,8 @@ function hit(car: Car, nx: number, ny: number, depth: number) {
   const dy = Math.sin(course);
   const along = dx * nx + dy * ny;
   if (along * car.v >= 0) return;
-  // A knock ends a slide.
+  // A knock ends a slide, with the nose the way the car was travelling.
+  car.h = course;
   car.slip = 0;
   if (Math.abs(along) > 0.7) {
     car.v *= -0.25;
