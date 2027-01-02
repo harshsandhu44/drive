@@ -97,8 +97,9 @@ export const allFourOff = (edge: number) => edge > CAR_HALF_WIDTH;
 
 // h is where the nose points. A sliding car travels elsewhere: `slip` is how far the nose is
 // turned from the direction of travel (radians, positive to the right; unset is 0), and v is the
-// speed along the direction of travel. Anything that puts a car somewhere new clears it.
-export type Car = { x: number; y: number; h: number; v: number; slip?: number };
+// speed along the direction of travel. `load` is how much of the grip cornering has built up to
+// (-1 to 1, unset is 0). Anything that puts a car somewhere new clears both.
+export type Car = { x: number; y: number; h: number; v: number; slip?: number; load?: number };
 // `ot` fires Overtake Mode while it's ready.
 // `boost` is held: full deployment wherever you are (race.ts battery).
 // `stability` false drives the raw car; unset (computer cars, auto drive, the Safety Car) is on.
@@ -130,6 +131,9 @@ const GRIP = 24.45;
 // the brakes are eased to make room for the cornering asked for, never below BRAKE_MIN of full,
 // and the throttle likewise to THROTTLE_MIN.
 const ELLIPSE = 0.9;
+// The tyres take up cornering load over about this long, in seconds: a dab at the wheel doesn't
+// cost any brakes.
+const LOAD = 0.15;
 const BRAKE_MIN = 0.5;
 const THROTTLE_MIN = 0.5;
 // The share of the rear's grip full throttle takes at a standstill, none by TRACTION_V.
@@ -169,7 +173,10 @@ export function step(
   const ask = (speed: number) =>
     input.steer * TURN * Math.max(-1, Math.min(1, (v < 0 ? -speed : speed) / 12));
   const grip = (speed: number) => (gripAt(speed) * g) / Math.max(speed, 1);
-  const q = counter ? 0 : Math.min(1, Math.abs(ask(Math.abs(v))) / grip(Math.abs(v)));
+  const lean = counter ? 0 : Math.max(-1, Math.min(1, ask(Math.abs(v)) / grip(Math.abs(v))));
+  const load = (car.load ?? 0) + (lean - (car.load ?? 0)) * (1 - Math.exp(-dt / LOAD));
+  car.load = load;
+  const q = counter ? 0 : Math.abs(load);
   // Each pedal brakes while the car rolls the other way, then drives.
   const braking = (input.brake && v > 0.5) || (input.gas && v < -0.5);
   const pedal = braking ? (stable ? brakeShare(q) : 1) : 0;

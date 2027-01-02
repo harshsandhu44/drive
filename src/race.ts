@@ -2049,7 +2049,7 @@ function toGarage(race: Race, r: Racer) {
   const k = s.on[r.id]!;
   if (k >= 0 && !r.out) s.sets[r.id]![k]!.wear = r.wear.slice();
   s.on[r.id] = -1;
-  Object.assign(r.car, { x: b.x, y: b.y, h: b.h, v: 0, slip: 0 });
+  Object.assign(r.car, { x: b.x, y: b.y, h: b.h, v: 0, slip: 0, load: 0 });
   Object.assign(r, {
     out: r.out && r.out !== GARAGE ? r.out : GARAGE,
     wreck: false,
