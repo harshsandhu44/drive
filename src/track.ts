@@ -98,8 +98,18 @@ export const allFourOff = (edge: number) => edge > CAR_HALF_WIDTH;
 // h is where the nose points. A sliding car travels elsewhere: `slip` is how far the nose is
 // turned from the direction of travel (radians, positive to the right; unset is 0), and v is the
 // speed along the direction of travel. `load` is how much of the grip cornering has built up to
-// (-1 to 1, unset is 0). Anything that puts a car somewhere new clears both.
-export type Car = { x: number; y: number; h: number; v: number; slip?: number; load?: number };
+// (-1 to 1, unset is 0). `yaw` is set while contact has the car spinning: how fast the nose is
+// being turned (rad/s, positive to the right). Anything that puts a car somewhere new clears all
+// three.
+export type Car = {
+  x: number;
+  y: number;
+  h: number;
+  v: number;
+  slip?: number;
+  load?: number;
+  yaw?: number;
+};
 // `ot` fires Overtake Mode while it's ready.
 // `boost` is held: full deployment wherever you are (race.ts battery).
 // `stability` false drives the raw car; unset (computer cars, auto drive, the Safety Car) is on.
@@ -147,6 +157,12 @@ const COUNTER = 6;
 const SCRUB = 15;
 const STABLE_SLIP = 0.1;
 const EASE = 4;
+// A contact spin: how fast it dies away, and how far round a car can be caught from once it has,
+// further with stability on.
+const YAW_DECAY = 2;
+const CATCHABLE = 1;
+const CATCHABLE_STABLE = 1.4;
+const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 // What's left of braking while cornering at a share q of the grip, as the stability aid has it.
 const brakeShare = (q: number) => Math.max(BRAKE_MIN, Math.sqrt(Math.max(0, 1 - q * q)));
 export const brakeAt = (v: number) => 15 + DOWNFORCE * v * v;
@@ -219,14 +235,28 @@ export function step(
   // turning. Lifting or opposite lock turns the nose back to the way it's travelling, and under
   // 1 m/s it snaps there.
   const excess = car.v > 0 && rear > 0 ? Math.max(0, Math.hypot(q, rear) - 1) : 0;
-  if (excess > 0 && !counter) slip += SPIN * excess * Math.sign(slip || turn) * dt;
-  else slip *= Math.exp(-(CATCH + COUNTER * counter) * dt);
-  // Stability switched on mid-slide eases it in rather than snapping the nose round.
-  const most = stable ? Math.max(STABLE_SLIP, Math.abs(car.slip ?? 0) - EASE * dt) : Math.PI;
-  slip = Math.max(-most, Math.min(most, slip));
-  if (speed < 1 || Math.abs(slip) < 1e-3) slip = 0;
+  let yaw = car.yaw;
+  if (yaw !== undefined) {
+    // Spun by contact: neither the tyres nor stability hold it until the turning has died away.
+    slip += yaw * dt;
+    yaw *= Math.exp(-(YAW_DECAY + COUNTER * counter) * dt);
+  } else {
+    if (excess > 0 && !counter) slip += SPIN * excess * Math.sign(slip || turn) * dt;
+    else slip *= Math.exp(-(CATCH + COUNTER * counter) * dt);
+    // Stability switched on mid-slide eases it in rather than snapping the nose round.
+    const most = stable ? Math.max(STABLE_SLIP, Math.abs(car.slip ?? 0) - EASE * dt) : Math.PI;
+    slip = Math.max(-most, Math.min(most, slip));
+  }
+  if (yaw === undefined && Math.abs(slip) < 1e-3) slip = 0;
+  // A car that stops stays facing where it faces.
   car.h = course + slip;
+  slip = wrap(slip);
+  const caught = stable ? CATCHABLE_STABLE : CATCHABLE;
+  if (yaw !== undefined && Math.abs(yaw) < 0.5 && Math.abs(slip) < caught) yaw = undefined;
+  if (speed < 1) yaw = undefined;
+  if (speed < 1) slip = 0;
   car.slip = slip;
+  car.yaw = yaw;
   car.x += Math.cos(course) * car.v * dt;
   car.y += Math.sin(course) * car.v * dt;
   const over = turn / cap;
@@ -820,15 +850,18 @@ function hit(car: Car, nx: number, ny: number, depth: number) {
   const dy = Math.sin(course);
   const along = dx * nx + dy * ny;
   if (along * car.v >= 0) return;
-  // A knock ends a slide, with the nose the way the car was travelling.
-  car.h = course;
-  car.slip = 0;
+  // A knock ends a slide, with the nose the way the car was travelling, unless the car's spun:
+  // then the nose stays where it is.
+  const spun = car.yaw !== undefined || Math.abs(car.slip ?? 0) > 0.5;
+  if (!spun) [car.h, car.slip] = [course, 0];
   if (Math.abs(along) > 0.7) {
     car.v *= -0.25;
     return;
   }
   car.v *= 1 - Math.abs(along);
-  car.h = Math.atan2(dy - along * ny, dx - along * nx);
+  const slid = Math.atan2(dy - along * ny, dx - along * nx);
+  if (spun) car.slip = wrap(car.h - slid);
+  else car.h = slid;
 }
 
 // Against the nearest point (px, py) of something r thick.
@@ -856,9 +889,18 @@ function boxOut(car: Car, x: number, y: number, fx: number, fy: number, a: numbe
 // can't tuck in between another's front and rear wheels. Separating axes: the overlap on each
 // car's own two axes, and the smallest is the way out. They push apart evenly, and the one driving
 // into the other faster drops to just under its speed, once, so cars leaning on each other don't
-// bleed speed.
+// bleed speed. A sideways knock shoves both off their paths and costs a little speed, and a solid
+// one behind a car's middle, off its centre of mass, spins it.
 export const CAR_HALF_LENGTH = 2.75;
-export function bump(a: Car, b: Car) {
+// Closing speed (m/s) above which a hit spins, the spin it gives for each m/s and metre of lever,
+// and the most.
+const SOLID = 13;
+const TWIST = 0.5;
+const MAX_YAW = 8;
+// The most a knock turns a car's path (radians).
+const SHOVE = 0.1;
+// `loose` false leaves both on their paths, as in the pit lane.
+export function bump(a: Car, b: Car, loose = true) {
   if (Math.abs(a.x - b.x) > 6.1 || Math.abs(a.y - b.y) > 6.1) return false;
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   // How far a car reaches along the unit axis (ux, uy).
@@ -881,6 +923,45 @@ export function bump(a: Car, b: Car) {
       const over = reach(a, ux, uy) + reach(b, ux, uy) - Math.abs(d);
       if (over <= 0) return false;
       if (over < depth) [depth, nx, ny] = [over, d < 0 ? -ux : ux, d < 0 ? -uy : uy];
+    }
+  // Where they touch: the middle of the corners of each that are inside the other.
+  let [px, py, corners] = [0, 0, 0];
+  for (const [c, o] of [
+    [a, b],
+    [b, a],
+  ] as const)
+    for (const f of [-CAR_HALF_LENGTH, CAR_HALF_LENGTH])
+      for (const s of [-CAR_HALF_WIDTH, CAR_HALF_WIDTH]) {
+        const x = c.x + Math.cos(c.h) * f - Math.sin(c.h) * s;
+        const y = c.y + Math.sin(c.h) * f + Math.cos(c.h) * s;
+        const u = (x - o.x) * Math.cos(o.h) + (y - o.y) * Math.sin(o.h);
+        const v = (y - o.y) * Math.cos(o.h) - (x - o.x) * Math.sin(o.h);
+        if (Math.abs(u) <= CAR_HALF_LENGTH && Math.abs(v) <= CAR_HALF_WIDTH)
+          [px, py, corners] = [px + x, py + y, corners + 1];
+      }
+  [px, py] = corners ? [px / corners, py / corners] : [a.x + dx / 2, a.y + dy / 2];
+  const course = (c: Car) => c.h - (c.slip ?? 0);
+  const into = (c: Car) => c.v * (Math.cos(course(c)) * nx + Math.sin(course(c)) * ny);
+  const closing = into(a) - into(b);
+  if (loose && closing > 0)
+    for (const [c, way] of [
+      [a, -1],
+      [b, 1],
+    ] as const) {
+      const [rx, ry] = [px - c.x, py - c.y];
+      const lever = way * (rx * ny - ry * nx);
+      // The knock across its path.
+      const across = way * 0.6 * closing * (Math.cos(course(c)) * ny - Math.sin(course(c)) * nx);
+      if (closing > SOLID && rx * Math.cos(c.h) + ry * Math.sin(c.h) < -0.5)
+        if (Math.abs(lever) > 0.3) {
+          const yaw = (c.yaw ?? 0) + lever * closing * TWIST;
+          c.yaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, yaw));
+        }
+      if (Math.abs(c.v) > 1 && Math.abs(across) > 1e-6) {
+        const turned = Math.max(-SHOVE, Math.min(SHOVE, Math.atan(across / c.v)));
+        c.slip = wrap((c.slip ?? 0) - turned);
+        c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), 0.1 * Math.abs(across));
+      }
     }
   a.x -= (nx * depth) / 2;
   a.y -= (ny * depth) / 2;

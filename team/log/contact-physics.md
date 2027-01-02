@@ -1,0 +1,1 @@
+2027-01-02 | contact-physics | Margaret (Engineer), Consigliere (Reviewer) | bugs sent back: a spun car could reverse at 10 m/s forever; spun flag stayed set after the player took over | user corrections: asked to finish faster and use less | wasted effort: about five tuning rounds on spin thresholds, 50 minutes of sweeps.

@@ -1100,6 +1100,9 @@ export type Racer = {
   slip: number;
   mistake: number;
   rolled: number;
+  // Turning a spun car round (see turnRound): since when, whether it has pulled out, and backing
+  // up or not, since when.
+  spun?: { since: number; going: boolean; back: boolean; t: number; way: number };
   // A pass in progress into the braking zone it's rolled for, pressed on with (see aiInput).
   commit: boolean;
   zoned: boolean;
@@ -1497,6 +1500,18 @@ export function aiInput(r: Racer, race: Race): Input {
       steer,
     };
   }
+  // Spun: the nose well off the way the track goes.
+  const e = race.track.dirAt(r.p) - car.h;
+  const astray = Math.atan2(Math.sin(e), Math.cos(e));
+  const spun = Math.abs(car.v) < 10 || Math.abs(car.slip ?? 0) > 0.8;
+  // Or stopped off the tarmac at an angle, nose to a wall, where there's no steering out forwards.
+  const walled =
+    Math.abs(car.v) < 1 &&
+    Math.abs(astray) > 0.5 &&
+    Math.abs(lateral(car.x, car.y, r.p)) > HALF[atDist(r.p * LENGTH)]!;
+  if (!r.pit && (r.spun ? Math.abs(astray) > 0.5 : (Math.abs(astray) > 1.2 && spun) || walled))
+    return turnRound(r, race, astray);
+  r.spun = undefined;
   const look = r.p * LENGTH + 10 + Math.abs(car.v) * 0.25;
   const i = atDist(look);
   const g = carGrip(race, r);
@@ -1773,10 +1788,18 @@ export function aiInput(r: Racer, race: Race): Input {
   // side with more room, whatever's coming.
   if (!r.pitting)
     for (const o of race.racers) {
-      const stopped = o !== r && !o.out && !o.pit && o.car.v < 1 && !r.held && car.v > 5;
-      if (!(o.wreck || stopped) || fwd(m, o.p * LENGTH) > 150) continue;
+      // One spinning or turning round is as good as stopped, whatever its speed reads.
+      const spun = !!o.spun || o.car.yaw !== undefined;
+      const stopped = o !== r && !o.out && !o.pit && (o.car.v < 1 || spun) && !r.held && car.v > 5;
+      const d = fwd(m, o.p * LENGTH);
+      if (!(o.wreck || stopped) || d > 150) continue;
       const lo = lateral(o.car.x, o.car.y, o.p);
-      if (Math.abs(to - lo) < SPACE) to = lo + (lo > 0 ? -1 : 1) * SPACE;
+      // A car across the track takes more of it.
+      const across = Math.abs(Math.sin(o.car.h - race.track.dirAt(o.p)));
+      const room = SPACE + (CAR_HALF_LENGTH - CAR_HALF_WIDTH) * across;
+      if (Math.abs(to - lo) < room) to = lo + (lo > 0 ? -1 : 1) * room;
+      // And slowing for a spun one until clear of it to the side.
+      if (spun && Math.abs(now - lo) < room - 1) want = Math.min(want, behind(0, d, g));
     }
   // Held off the line, a legend backs off to the centreline's speed rather than run wide.
   if (held && !slip) want = Math.min(want, limitAt(at, paced));
@@ -1805,6 +1828,41 @@ export function aiInput(r: Racer, race: Race): Input {
     ot: true,
     boost,
   };
+}
+
+// A spun car stops, waits for a gap in the traffic coming (a shorter one the longer it's waited),
+// then turns round under full lock, backing up when something's in the way. `off` is how far the
+// nose is from the way the track goes, positive with the track to its right.
+function turnRound(r: Racer, race: Race, off: number): Input {
+  const { LENGTH, ahead, lateral } = race.track;
+  const { car } = r;
+  const s = (r.spun ??= { since: race.t, going: false, back: false, t: race.t, way: 0 });
+  // Still sliding: brake, steering into it.
+  // Each pedal brakes against one way of rolling, and drives the other once stopped.
+  if (Math.abs(car.v) > 10)
+    return { gas: car.v < 0, brake: car.v > 0, steer: -Math.sign(car.slip ?? 0) };
+  if (!s.going) {
+    const secs = Math.max(1, 3 - (race.t - s.since) / 10000);
+    const coming = race.racers.some(
+      (o) =>
+        o !== r &&
+        !o.out &&
+        !o.pit &&
+        o.car.v > 5 &&
+        ahead(o.p * LENGTH, r.p * LENGTH) < 10 + o.car.v * secs,
+    );
+    if (coming || Math.abs(car.v) > 0.5) return { gas: car.v < -0.5, brake: car.v > 0.5, steer: 0 };
+    [s.going, s.t] = [true, race.t];
+    // Facing nearly dead backwards, turn through the middle of the track.
+    s.way = Math.sign(lateral(car.x, car.y, r.p)) || 1;
+  }
+  // Backs up after a second getting nowhere forwards, and for 1.5 s at most.
+  if (!s.back && Math.abs(car.v) > 2) s.t = race.t;
+  if (race.t - s.t > (s.back ? 1500 : 1000)) [s.back, s.t] = [!s.back, race.t];
+  const way = Math.abs(off) < 2.6 ? Math.sign(off) : s.way;
+  return s.back
+    ? { gas: false, brake: car.v > -6, steer: -way }
+    : { gas: car.v < 7, brake: false, steer: way };
 }
 
 // Qualifying: one flying lap each on fresh softs, from a rolling start RUN_UP m before the line
@@ -2049,7 +2107,7 @@ function toGarage(race: Race, r: Racer) {
   const k = s.on[r.id]!;
   if (k >= 0 && !r.out) s.sets[r.id]![k]!.wear = r.wear.slice();
   s.on[r.id] = -1;
-  Object.assign(r.car, { x: b.x, y: b.y, h: b.h, v: 0, slip: 0, load: 0 });
+  Object.assign(r.car, { x: b.x, y: b.y, h: b.h, v: 0, slip: 0, load: 0, yaw: undefined });
   Object.assign(r, {
     out: r.out && r.out !== GARAGE ? r.out : GARAGE,
     wreck: false,
@@ -3896,6 +3954,8 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
     if (r.id === 0) r.teamLap ||= !!race.sim || teamDriving(race, r);
     const input =
       r.id === 0 && race.hand <= 0 && r.finish === null && !failed ? you : aiInput(r, race);
+    // Yours again: no longer turning round.
+    if (input === you) r.spun = undefined;
     const moved = Math.abs(dp) < 0.02 && dp > 0;
     // Over the line once the Safety Car's in: racing again, the first across bringing the green.
     if (r.held && (!race.sc || race.sc.lane === "in") && moved && p * LENGTH < from) {
@@ -4033,7 +4093,7 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
       if (race.track.CROSSOVER && round > 300) continue;
       // How fast they were closing, along the line between them.
       const [vx, vy] = [x.car.v, y.car.v];
-      if (!bump(x.car, y.car)) continue;
+      if (!bump(x.car, y.car, !x.pit && !y.pit)) continue;
       x.touchT = y.touchT = race.t;
       const flat = [x.puncture, y.puncture];
       impact(race, x, vx - x.car.v, SMASH);
