@@ -4,6 +4,7 @@ import {
   RUNOFF,
   STAND_HALF,
   TOP,
+  brakeAt,
   fmt,
   gear,
   gripAt,
@@ -178,6 +179,61 @@ const fast = { ...startCar(monza), v: TOP };
 const h1 = fast.h;
 step(fast, { gas: true, brake: false, steer: 1 }, 1 / 60, false);
 assert.ok(fast.h - h1 <= gripAt(TOP) / TOP / 60 + 1e-9, "grip caps the turn rate");
+
+// The friction ellipse: braking, throttle and cornering share the grip.
+const rolling = (v: number): Car => ({ x: 0, y: 0, h: 0, v });
+// Full keyboard-style inputs for some seconds of frames, on open road: where the car ends up and
+// the most it slid.
+const held = (v: number, input: Partial<Input>, secs: number, dt = 1 / 60, car = rolling(v)) => {
+  let most = 0;
+  for (let i = 0; i < Math.round(secs / dt); i++) {
+    step(car, { gas: false, brake: false, steer: 0, ...input }, dt, false);
+    most = Math.max(most, Math.abs(car.slip ?? 0));
+    assert.ok(Number.isFinite(car.x + car.y + car.h + car.v), "no NaN");
+  }
+  return { car, most };
+};
+for (const stability of [true, false]) {
+  const coasting = held(60, { steer: 1, stability }, 1).car.h;
+  const braked = held(60, { steer: 1, brake: true, stability }, 1).car.h;
+  assert.ok(braked < coasting, `braking while turning turns less (${braked} vs ${coasting})`);
+}
+for (let v = 0; v <= 95; v++) {
+  const { most } = held(v, { gas: true, steer: 1 }, 5);
+  assert.ok(most <= 0.11, `with stability on it doesn't spin from ${v} m/s (${most})`);
+}
+assert.ok(held(10, { gas: true, steer: 1, stability: false }, 3).most > 1, "without, it can");
+const slid = held(15, { gas: true, steer: 1, stability: false }, 0.6).car;
+assert.ok(slid.slip! > 0.2, `the rear steps out (${slid.slip})`);
+for (const [how, input] of [
+  ["steering into it", { gas: true, steer: -1 }],
+  ["lifting", { steer: 1 }],
+] as const) {
+  // Until it's straight again: opposite lock held on past there swings it the other way.
+  const car = { ...slid };
+  let secs = 0;
+  for (; car.slip && secs < 2.5; secs += 1 / 60)
+    held(0, { ...input, stability: false }, 1 / 60, 1 / 60, car);
+  assert.ok(!car.slip && secs < 2.5, `a slide is caught by ${how} (${car.slip})`);
+}
+// Straight-line braking and top speed are the tyres' and drag's alone.
+for (const stability of [true, false]) {
+  const stop = held(60, { brake: true, stability }, 1 / 60).car.v;
+  assert.ok(Math.abs(60 - stop - (brakeAt(60) + (14 / TOP ** 2) * 3600) / 60) < 1e-9, "brakes");
+  const flat = held(0, { gas: true, stability }, 60).car;
+  assert.ok(Math.abs(flat.v - TOP) < 0.5 && !flat.slip && flat.y === 0, `top speed (${flat.v})`);
+}
+// The same drive at the game's frame and a finer one.
+for (const stability of [true, false])
+  for (const input of [
+    { gas: true, steer: 1 },
+    { brake: true, steer: 1 },
+  ]) {
+    const a = held(40, { ...input, stability }, 2, 1 / 30).car;
+    const b = held(40, { ...input, stability }, 2, 1 / 120).car;
+    const off = Math.hypot(a.x - b.x, a.y - b.y);
+    assert.ok(off < 3 && Math.abs(a.v - b.v) < 1.5, `stable at any frame rate (${off} m)`);
+  }
 
 // A lap by a simple driver on keyboard-style inputs: aim down the centreline, and with `brakes`
 // brake whenever the car is over 95% of LIMIT (it uses none of the track's width, so it needs the
