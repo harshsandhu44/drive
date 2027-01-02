@@ -247,13 +247,14 @@ export function step(
     const most = stable ? Math.max(STABLE_SLIP, Math.abs(car.slip ?? 0) - EASE * dt) : Math.PI;
     slip = Math.max(-most, Math.min(most, slip));
   }
+  if (yaw === undefined && Math.abs(slip) < 1e-3) slip = 0;
   // A car that stops stays facing where it faces.
   car.h = course + slip;
   slip = wrap(slip);
   const caught = stable ? CATCHABLE_STABLE : CATCHABLE;
   if (yaw !== undefined && Math.abs(yaw) < 0.5 && Math.abs(slip) < caught) yaw = undefined;
   if (speed < 1) yaw = undefined;
-  if (speed < 1 || (yaw === undefined && Math.abs(slip) < 1e-3)) slip = 0;
+  if (speed < 1) slip = 0;
   car.slip = slip;
   car.yaw = yaw;
   car.x += Math.cos(course) * car.v * dt;

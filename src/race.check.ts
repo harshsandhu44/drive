@@ -2668,14 +2668,26 @@ for (const turn of [Math.PI / 2, -Math.PI / 2, Math.PI]) {
   const a = rs[0]!;
   const facing = () => Math.cos(a.car.h - dirAt(a.p));
   let secs = 0;
-  let passed = false;
+  let out = false;
   for (; secs < 40 && !(facing() > 0.9 && a.car.v > 20); secs += DT) {
+    // It doesn't pull out in front of anyone still coming at speed.
+    const coming = rs.slice(1).some((o) => o.dist < a.dist && o.car.v > 10);
     run(race, DT);
-    passed ||= rs.slice(1).every((o) => o.dist > a.dist);
-    assert.ok(passed || Math.abs(a.car.v) < 1, `waits for the traffic (${a.car.v} at ${secs})`);
+    out ||= Math.abs(a.car.v) >= 1 && (assert.ok(!coming, `waits (${secs.toFixed(1)} s)`), true);
     assert.equal(a.touchT, -Infinity, `nobody hits it (${secs.toFixed(1)} s)`);
   }
-  assert.ok(passed && secs < 25, `and rejoins (${secs.toFixed(1)} s from ${turn.toFixed(1)})`);
+  assert.ok(out && secs < 25, `and rejoins (${secs.toFixed(1)} s from ${turn.toFixed(1)})`);
+}
+
+// One still bouncing backwards fast stops, then gets going forwards.
+{
+  const race = incident([4]);
+  const a = race.racers[0]!;
+  const [x, y] = pointAt(600, 0);
+  Object.assign(a.car, { x, y, h: dirAt(600 / LENGTH) + Math.PI, v: -15 });
+  [a.p, a.dist, a.launch] = [nearest(x, y).p, 600, 0];
+  run(race, 8);
+  assert.ok(a.car.v > 0, `stops and gets going forwards (${a.car.v.toFixed(1)})`);
 }
 
 console.log("race: ok");

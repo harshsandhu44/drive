@@ -1799,7 +1799,7 @@ export function aiInput(r: Racer, race: Race): Input {
       const room = SPACE + (CAR_HALF_LENGTH - CAR_HALF_WIDTH) * across;
       if (Math.abs(to - lo) < room) to = lo + (lo > 0 ? -1 : 1) * room;
       // And slowing for a spun one until clear of it to the side.
-      if (spun && Math.abs(now - lo) < room) want = Math.min(want, behind(0, d, g));
+      if (spun && Math.abs(now - lo) < room - 1) want = Math.min(want, behind(0, d, g));
     }
   // Held off the line, a legend backs off to the centreline's speed rather than run wide.
   if (held && !slip) want = Math.min(want, limitAt(at, paced));
@@ -1838,7 +1838,9 @@ function turnRound(r: Racer, race: Race, off: number): Input {
   const { car } = r;
   const s = (r.spun ??= { since: race.t, going: false, back: false, t: race.t, way: 0 });
   // Still sliding: brake, steering into it.
-  if (Math.abs(car.v) > 10) return { gas: false, brake: true, steer: -Math.sign(car.slip ?? 0) };
+  // Each pedal brakes against one way of rolling, and drives the other once stopped.
+  if (Math.abs(car.v) > 10)
+    return { gas: car.v < 0, brake: car.v > 0, steer: -Math.sign(car.slip ?? 0) };
   if (!s.going) {
     const secs = Math.max(1, 3 - (race.t - s.since) / 10000);
     const coming = race.racers.some(
@@ -3952,6 +3954,8 @@ export function tick(race: Race, you: Input, dt: number): YourSplit | null {
     if (r.id === 0) r.teamLap ||= !!race.sim || teamDriving(race, r);
     const input =
       r.id === 0 && race.hand <= 0 && r.finish === null && !failed ? you : aiInput(r, race);
+    // Yours again: no longer turning round.
+    if (input === you) r.spun = undefined;
     const moved = Math.abs(dp) < 0.02 && dp > 0;
     // Over the line once the Safety Car's in: racing again, the first across bringing the green.
     if (r.held && (!race.sc || race.sc.lane === "in") && moved && p * LENGTH < from) {
