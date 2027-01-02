@@ -1100,6 +1100,9 @@ export type Racer = {
   slip: number;
   mistake: number;
   rolled: number;
+  // Turning a spun car round (see turnRound): since when, whether it has pulled out, and backing
+  // up or not, since when.
+  spun?: { since: number; going: boolean; back: boolean; t: number };
   // A pass in progress into the braking zone it's rolled for, pressed on with (see aiInput).
   commit: boolean;
   zoned: boolean;
@@ -1497,6 +1500,13 @@ export function aiInput(r: Racer, race: Race): Input {
       steer,
     };
   }
+  // Spun: the nose well off the way the track goes.
+  const e = race.track.dirAt(r.p) - car.h;
+  const off = Math.atan2(Math.sin(e), Math.cos(e));
+  const spun = Math.abs(car.v) < 10 || Math.abs(car.slip ?? 0) > 0.8;
+  if (!r.pitting && Math.abs(off) > (r.spun ? 0.5 : 1.2) && (r.spun || spun))
+    return turnRound(r, race, off);
+  r.spun = undefined;
   const look = r.p * LENGTH + 10 + Math.abs(car.v) * 0.25;
   const i = atDist(look);
   const g = carGrip(race, r);
@@ -1807,6 +1817,39 @@ export function aiInput(r: Racer, race: Race): Input {
   };
 }
 
+// A spun car stops, waits for a gap in the traffic coming (a shorter one the longer it's waited),
+// then turns round under full lock, backing up when something's in the way. `off` is how far the
+// nose is from the way the track goes, positive with the track to its right.
+function turnRound(r: Racer, race: Race, off: number): Input {
+  const { LENGTH, ahead, lateral } = race.track;
+  const { car } = r;
+  const s = (r.spun ??= { since: race.t, going: false, back: false, t: race.t });
+  // Still sliding: brake, steering into it.
+  if (Math.abs(car.v) > 10) return { gas: false, brake: true, steer: -Math.sign(car.slip ?? 0) };
+  if (!s.going) {
+    const secs = Math.max(1, 3 - (race.t - s.since) / 10000);
+    const coming = race.racers.some(
+      (o) =>
+        o !== r &&
+        !o.out &&
+        !o.pit &&
+        o.car.v > 5 &&
+        ahead(o.p * LENGTH, r.p * LENGTH) < 10 + o.car.v * secs,
+    );
+    if (coming || Math.abs(car.v) > 0.5)
+      return { gas: car.v < -0.5, brake: car.v > 0.5, steer: 0 };
+    [s.going, s.t] = [true, race.t];
+  }
+  // Backs up after a second getting nowhere forwards, and for 1.5 s at most.
+  if (!s.back && Math.abs(car.v) > 2) s.t = race.t;
+  if (race.t - s.t > (s.back ? 1500 : 1000)) [s.back, s.t] = [!s.back, race.t];
+  // Facing nearly dead backwards, turn through the middle of the track.
+  const way = Math.sign(Math.abs(off) < 2.6 ? off : lateral(car.x, car.y, r.p)) || 1;
+  return s.back
+    ? { gas: false, brake: car.v > -6, steer: -way }
+    : { gas: car.v < 7, brake: false, steer: way };
+}
+
 // Qualifying: one flying lap each on fresh softs, from a rolling start RUN_UP m before the line
 // at the centreline's speed there. Every car is alone in a race of its own, yours first, all ticked
 // together so they start the lap at about the same moment. No stops, and mistakes still happen.
@@ -2049,7 +2092,7 @@ function toGarage(race: Race, r: Racer) {
   const k = s.on[r.id]!;
   if (k >= 0 && !r.out) s.sets[r.id]![k]!.wear = r.wear.slice();
   s.on[r.id] = -1;
-  Object.assign(r.car, { x: b.x, y: b.y, h: b.h, v: 0, slip: 0, load: 0 });
+  Object.assign(r.car, { x: b.x, y: b.y, h: b.h, v: 0, slip: 0, load: 0, yaw: undefined });
   Object.assign(r, {
     out: r.out && r.out !== GARAGE ? r.out : GARAGE,
     wreck: false,
