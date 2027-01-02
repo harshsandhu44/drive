@@ -144,6 +144,10 @@ export const formOf = (seed: number, round: number, lv: Level) => {
 };
 // How far under its limit (m/s) a legend has to be to pull out and pass.
 const PASS = 15;
+// On a straight: the profile at i has PASS in hand over v, or is flat out (it stops at TOP, and a
+// car can be past it).
+export const onStraight = (track: Track, i: number, g: number, line: number, v: number) =>
+  track.limitAt(i, g, line) >= Math.min(TOP - 0.5, v + PASS);
 // A computer car's form, drawn fresh each lap: up to this share either side of its pace and top
 // speed, about a tenth of a second, so drivers rated alike don't set the same lap. The top speed
 // matters most for that: the computer's pedals are on or off, so pace alone moves its lap only
@@ -154,7 +158,7 @@ const FORM = 0.002;
 const PULL = 12;
 // A car's width and a metre, centre to centre: the room a computer car leaves one alongside,
 // and how far over it pulls out to pass.
-const SPACE = 2 * CAR_HALF_WIDTH + 1;
+export const SPACE = 2 * CAR_HALF_WIDTH + 1;
 // Defending: a car this close behind (centre to centre, m) that pulls out is covered; the chance
 // is the driver's aggression and this on top.
 const THREAT = 30;
@@ -919,10 +923,11 @@ const CALL: Record<Level, number> = {
 
 // 2026 power, all as a higher drag-limited top speed: Straight Mode (flat wings in the zones,
 // every car, every lap) about 10 km/h, deploying the battery at 350 kW 18 more, so 370 in a zone,
-// and Overtake Mode 9 on top. Super clipping, harvesting flat out, costs about 2: 350 in a zone.
+// and Overtake Mode 14 on top (F1's is nearer 9; more, so a pass gets done). Super clipping,
+// harvesting flat out, costs about 2: 350 in a zone.
 const STRAIGHT_TOP = 2.8;
 const DEPLOY_TOP = 5;
-const OT_TOP = 2.5;
+const OT_TOP = 3.9;
 const CLIP_TOP = -0.6;
 // The battery in MJ: the 4 usable of the 2026 rules. It deploys by itself flat out above 40 m/s,
 // at up to 350 kW (0.35 MJ a second, about 11 s from full) in the zones, in Overtake Mode and on
@@ -1097,10 +1102,14 @@ export type Racer = {
   rolled: number;
   // A pass in progress into the braking zone it's rolled for, pressed on with (see aiInput).
   commit: boolean;
+  zoned: boolean;
   // Defending: the lane (offset from the line) moved to, or 0, and the lap and corner the one
-  // move before it was decided on.
+  // move before it was decided on; the lap of the last move made.
   defend: number;
   defendAt: number;
+  covered: number;
+  // Your steering assist: off until the corner you are in, or steered into braking for, is done.
+  assistOff: boolean;
   // In another car's wake: the top speed its tow adds and the share of grip its dirty air takes.
   tow: number;
   dirty: number;
@@ -1363,8 +1372,11 @@ export function newRace(
       mistake: -1,
       rolled: -1,
       commit: false,
+      zoned: false,
       defend: 0,
       defendAt: -1,
+      covered: -1,
+      assistOff: false,
       tow: 0,
       dirty: 0,
       slide: 0,
@@ -1560,18 +1572,22 @@ export function aiInput(r: Racer, race: Race): Input {
       .sort((a, b) => gap(a) - gap(b))[0];
   const now = lateral(car.x, car.y, r.p);
   const mine = off(r);
-  // A braking zone's coming, from where it's rolled for to just past turn-in: no one pulls out for
+  // A braking zone's coming, from 150 m before turn-in to just past it: no one pulls out for
   // a pass, and one in progress is given up for the line, unless the driver presses on. That's
-  // rolled once a zone by aggression, and only for a car that's level with the one it's passing
+  // rolled on the way into the zone by aggression, and only for a car that's level with the one it's passing
   // (up to a car's length ahead of it), never one still behind. ponytail: the lane it's in stays
   // whichever side that is, and the roll's a hash of driver, corner and lap, not race.rand, so
   // it leaves a seeded race's dice alone.
-  const inZone = CORNERS.some((c) => {
+  const zone = CORNERS.findIndex((c) => {
     const d = fwd(m, c.turnIn);
-    return d < 250 || d > LENGTH - 30;
+    // Qualifying and practice have no tow to sit in, and give a pass up sooner.
+    return d < (race.session ? 250 : 150) || d > LENGTH - 30;
   });
+  const inZone = zone >= 0;
+  const entering = inZone && !r.zoned;
+  r.zoned = inZone;
   if (!inZone) r.commit = false;
-  else if (fresh) {
+  else if (entering) {
     const level = (o: Racer) =>
       o !== r &&
       !o.out &&
@@ -1579,7 +1595,9 @@ export function aiInput(r: Racer, race: Race): Input {
       gap(o) > -4 * CAR_HALF_LENGTH &&
       Math.abs(off(o) - mine) < 2 * SPACE;
     const roll =
-      ((Math.imul(r.id + 1, 2654435761) ^ Math.imul(k + 1, 40503) ^ Math.imul(r.laps + 1, 9973)) >>>
+      ((Math.imul(r.id + 1, 2654435761) ^
+        Math.imul(zone + 1, 40503) ^
+        Math.imul(r.laps + 1, 9973)) >>>
         0) %
       100;
     r.commit =
@@ -1589,18 +1607,22 @@ export function aiInput(r: Racer, race: Race): Input {
       race.racers.some(level) &&
       roll < driver(race, r.id).aggression + PRESS_NERVE;
   }
-  // Defending, as F1 allows it: one move on the straight, to the side a car close behind for the
-  // same place has pulled out to, never across one already alongside (which gets a car's width
-  // below), and never under braking: back to the line before the corner.
+  // Defending, as F1 allows it: one move on the straight (and on only one straight a lap), to the
+  // side a car close behind for the same place has pulled out to, never across one already
+  // alongside (which gets a car's width below), and never under braking: back to the line before
+  // the corner.
   const racing =
     race.laps > 1 && !race.session && !race.neutral && !r.held && !r.pitting && !r.blue;
   if (!racing || inZone || r.lane || r.finish !== null) r.defend = 0;
   else {
     const next = CORNERS.findIndex((c) => c.turnIn > m);
-    const key = r.laps * 100 + Math.max(0, next);
+    // The lap of the corner ahead, so the straight across the line is one straight.
+    const lap = r.laps + (next < 0 ? 1 : 0);
+    const key = lap * 100 + Math.max(0, next);
     if (key !== r.defendAt) {
       r.defend = 0;
       const threat = race.racers.find((o) => {
+        if (r.covered === lap) return false;
         const d = gap(o);
         return (
           o !== r &&
@@ -1618,7 +1640,7 @@ export function aiInput(r: Racer, race: Race): Input {
           ((Math.imul(r.id + 7, 2246822519) ^ Math.imul(key + 1, 3266489917)) >>> 0) % 100;
         r.defendAt = key;
         if (roll < driver(race, r.id).aggression + COVER_NERVE)
-          r.defend = Math.max(-SPACE, Math.min(SPACE, off(threat)));
+          [r.defend, r.covered] = [Math.max(-SPACE, Math.min(SPACE, off(threat))), lap];
       }
     }
   }
@@ -1674,9 +1696,20 @@ export function aiInput(r: Racer, race: Race): Input {
     const sc = race.sc && !race.sc.lane && r.unlap ? fwd(m, race.sc.p * LENGTH) : Infinity;
     const bySc = sc < 150 || (sc < LENGTH && sc > LENGTH - 30);
     if (bySc && !r.lane) r.lane = SPACE;
+    // On a straight, in behind the car ahead and with it should it move over, for its tow; back
+    // to the line for a braking zone.
+    const racingOn =
+      !inZone &&
+      !r.held &&
+      !r.waved &&
+      !race.neutral &&
+      !race.session &&
+      r.finish === null &&
+      onStraight(race.track, at, paced, line, car.v);
+    const tow = racingOn && !r.blue && !r.defend ? towCar(race, r) : undefined;
     // Sat in the tow until close enough to pull out and go by: from further back it'd only lose
     // the tow and have to drop in behind again.
-    const block = ahead(lat(r.lane) - base, 0, PULL);
+    const block = ahead(tow && !r.lane ? off(tow) : lat(r.lane) - base, 0, PULL);
     if (block && block.car.v < car.v + 1 && !(r.unlap && block.unlap)) {
       // A blue-flagged car is passed whatever's coming.
       const free =
@@ -1685,13 +1718,20 @@ export function aiInput(r: Racer, race: Race): Input {
           : undefined;
       if (free !== undefined && race.t > r.laneT) [r.lane, r.laneT] = [free, race.t + 2000];
     } else if (r.lane && race.t > r.laneT && !bySc && !r.commit && !ahead(lat(0) - base, -10))
-      r.lane = 0;
+      // Not back into the tow with the pass still to do.
+      if (!tow || gap(tow) > PULL) r.lane = 0;
     // Shown the blue flag, over to the side away from the faster car.
     to = lat(r.blue ? r.blue * SPACE : r.lane || r.defend);
+    // Further in from the edge than a lane, as it's only after the wake, which is wide.
+    if (tow && !r.lane)
+      to = Math.max(1 - room, Math.min(room - 1, lateral(tow.car.x, tow.car.y, tow.p)));
     // Behind a car where it is now, at a safe distance: looking far enough ahead to stop for a
     // queue at a hairpin.
-    const front = ahead(mine, 0, 120);
-    if (front) {
+    // Not pulled out to pass, also behind whatever's where it's steering, and in a tow on the line
+    // it'll be back on: cutting back across, a slow car there would be on it too late.
+    for (const lane of tow && !r.lane ? [mine, to - base, 0] : [mine]) {
+      const front = ahead(lane, 0, 120);
+      if (!front) continue;
       const held = behind(front.car.v, gap(front), g);
       if (race.session && held < want) impeding(race, r, front, gap(front));
       want = Math.min(want, held);
@@ -1745,8 +1785,8 @@ export function aiInput(r: Racer, race: Race): Input {
   if (owed && gap(owed) < 0) want = Math.min(want, owed.car.v - 3);
   want = Math.min(want, r.cap);
 
-  // Energy, for the computer's cars (yours is yours): with a rival within a second it Boosts while
-  // the battery's over half.
+  // Energy, for the computer's cars (yours is yours): with a rival within a second ahead it Boosts
+  // while the battery's over half.
   // ponytail: a gap in metres at race speed, not the timing gap. No recharge rule for them: on
   // their own it cost lap time and put the field's tuned pace out.
   const boost =
@@ -1754,7 +1794,8 @@ export function aiInput(r: Racer, race: Race): Input {
     race.laps > 1 &&
     !race.session &&
     r.charge > CAP / 2 &&
-    race.racers.some((o) => o !== r && !o.out && !o.pit && Math.abs(gap(o)) < car.v);
+    // To attack, not to hold off a car behind.
+    race.racers.some((o) => o !== r && !o.out && !o.pit && gap(o) > 0 && gap(o) < car.v);
 
   const over = car.v > want;
   return {
@@ -3230,6 +3271,32 @@ export const towShare = (r: Racer) => r.tow / TOW_TOP;
 const DIRTY_M = 25;
 const DIRTY = 0.05;
 const WAKE = 2;
+// The car to sit in the tow of: the nearest on the tarmac up to TOW_M ahead and not alongside,
+// wherever across the track.
+export function towCar(race: Race, r: Racer) {
+  const { HALF, LENGTH, ahead, atDist, lateral } = race.track;
+  let best: Racer | undefined;
+  let gap = TOW_M;
+  for (const o of race.racers) {
+    const d = ahead(r.p * LENGTH, o.p * LENGTH);
+    // Nor one moving over for a blue flag, or it'd be followed rather than passed, nor one much
+    // slower, which is to be got round.
+    if (
+      o === r ||
+      o.out ||
+      o.pit ||
+      o.pitting ||
+      o.blue ||
+      o.car.v < Math.max(10, r.car.v - 10) ||
+      d >= gap
+    )
+      continue;
+    if (d <= 2 * CAR_HALF_LENGTH) continue;
+    if (Math.abs(lateral(o.car.x, o.car.y, o.p)) > HALF[atDist(o.p * LENGTH)]!) continue;
+    [best, gap] = [o, d];
+  }
+  return best;
+}
 function wake(race: Race, r: Racer) {
   const { LENGTH, ahead, lateral } = race.track;
   const at = lateral(r.car.x, r.car.y, r.p);
