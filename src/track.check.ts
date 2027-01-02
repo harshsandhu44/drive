@@ -5,6 +5,7 @@ import {
   STAND_HALF,
   TOP,
   brakeAt,
+  bump,
   fmt,
   gear,
   gripAt,
@@ -181,6 +182,7 @@ step(fast, { gas: true, brake: false, steer: 1 }, 1 / 60, false);
 assert.ok(fast.h - h1 <= gripAt(TOP) / TOP / 60 + 1e-9, "grip caps the turn rate");
 
 // The friction ellipse: braking, throttle and cornering share the grip.
+const wrapped = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const rolling = (v: number): Car => ({ x: 0, y: 0, h: 0, v });
 // Full keyboard-style inputs for some seconds of frames, on open road: where the car ends up and
 // the most it slid.
@@ -345,5 +347,73 @@ for (const [here, there] of [
 assert.equal(fmt(83456), "1:23.456");
 assert.equal(fmt(479999.97), "8:00.000");
 assert.equal(fmt(5007), "0:05.007");
+
+// Contact. Whatever the angle, a light tap never spins either car, and hit or tapped, they're
+// pushed apart with nothing gone to NaN.
+const sound = (a: Car, b: Car) => {
+  assert.ok(Number.isFinite(a.x + a.y + a.h + a.v + (a.slip ?? 0) + (a.yaw ?? 0)), "no NaN");
+  assert.ok(!bump({ ...a }, { ...b }) || Math.hypot(a.x - b.x, a.y - b.y) > 2.5, "apart");
+};
+for (let turn = 0; turn < 2 * Math.PI; turn += Math.PI / 16)
+  for (let from = 0; from < 2 * Math.PI; from += Math.PI / 16)
+    for (const [va, vb] of [
+      [6, 0],
+      [60, 56],
+      [40, 40],
+    ]) {
+      const a = rolling(va!);
+      const b = { x: 3 * Math.cos(from), y: 3 * Math.sin(from), h: turn, v: vb! };
+      const closing = va! * Math.cos(from) - vb! * Math.cos(turn - from);
+      if (!bump(a, b)) continue;
+      // SAT can push along another line than the centres', so only sure taps are held to it.
+      if (Math.hypot(va!, vb!) < 8 || (turn === 0 && va! - vb! < 7))
+        assert.ok(a.yaw === undefined && b.yaw === undefined, `a tap spins nobody (${closing})`);
+      sound(a, b);
+    }
+// A solid hit on a rear corner spins the car ahead: its nose goes away from the corner that was shoved along.
+for (const side of [-1, 1]) {
+  const a = rolling(60);
+  const b: Car = { x: 5.3, y: -1.8 * side, h: 0, v: 40 };
+  assert.ok(bump(a, b), "corner to corner touches");
+  assert.equal(a.yaw, undefined, "the car behind isn't spun");
+  assert.equal(Math.sign(b.yaw ?? 0), -side, `the car ahead spins (${b.yaw})`);
+  let most = 0;
+  for (let i = 0; i < 90; i++) {
+    step(b, { gas: true, brake: false, steer: 0 }, 1 / 60, false);
+    most = Math.max(most, -side * wrapped(b.h));
+  }
+  assert.ok(most > 1.5, `right round, stability on (${most})`);
+  sound(a, b);
+}
+// A car that stops stays facing where it faces.
+{
+  const car: Car = { x: 0, y: 0, h: 3, v: 1.2, slip: 3 };
+  const h = car.h;
+  for (let i = 0; i < 60; i++) step(car, { gas: false, brake: false, steer: 0 }, 1 / 60, false);
+  assert.ok(car.v === 0 && Math.abs(car.h - h) < 0.4, `still facing backwards (${car.h})`);
+}
+// A hard wall hit bounces or turns the car, spun or not, and never leaves it moving into the wall.
+{
+  const t = getTrack("silverstone");
+  for (const angle of [0.15, 0.6, 1.1, Math.PI / 2])
+    for (const slip of [0, 2.5]) {
+      const dir = t.dirAt(0.1);
+      const [x, y] = t.pointAt(0.1 * t.LENGTH, t.RUNOFF);
+      const [ox, oy] = [Math.cos(dir + Math.PI / 2), Math.sin(dir + Math.PI / 2)];
+      const car: Car = { x, y, h: dir + angle + slip, v: 50, slip };
+      let i = 0;
+      for (; i < 200 && car.v === 50 && car.h === dir + angle + slip; i++) {
+        car.x += Math.cos(dir + angle) * 0.2;
+        car.y += Math.sin(dir + angle) * 0.2;
+        t.collide(car);
+      }
+      assert.ok(i < 200, "it hits the wall");
+      const course = car.h - (car.slip ?? 0);
+      const into = car.v * (Math.cos(course) * ox + Math.sin(course) * oy);
+      assert.ok(into < 1, `not moving into the wall (${into} at ${angle}, ${slip})`);
+      if (angle > 1) assert.ok(car.v < 0, "head on it bounces");
+      if (slip) assert.equal(car.h, dir + angle + slip, "a spun car keeps its nose");
+    }
+}
 
 console.log("track: ok");
