@@ -2547,6 +2547,18 @@ const parabolica = monza.CORNERS.find((c) => c.name === "Parabolica")!.turnIn;
   assert.ok(steer(500, 3) > 0.05 && steer(500, -3) < -0.05, "with it either way");
   assert.equal(steer(200, 3), steer(200, -3), "on the line for the corner");
 }
+// Closing on a braking car it's towing in after, not yet in its lane, it brakes in time.
+{
+  const race = incident([4, 10]);
+  const [r, o] = race.racers as [Race["racers"][number], Race["racers"][number]];
+  const brakes = (v: number) => {
+    onLine(r, ascari - 500, 0, 70);
+    onLine(o, ascari - 500 + 14, 3.2, v);
+    return aiInput(r, race).brake;
+  };
+  assert.equal(brakes(70), false, "no brake at the same speed");
+  assert.equal(brakes(62), true, "on the brakes before it's across");
+}
 // The steering assist against a car whose place each frame is `at(t)`: how far across it you are
 // (centre to centre) whenever the two overlap along the track, and at `look` m.
 const assisted = (
@@ -2597,6 +2609,23 @@ for (const [name, lead] of [
   const { closest } = assisted(ascari - 700, 70, 5, lead);
   assert.ok(closest < Infinity, `past the ${name} car`);
   assert.ok(closest >= 2 * CAR_HALF_WIDTH, `round the ${name} car (${closest.toFixed(1)} m)`);
+}
+// The assist doesn't move across into a car coming up fast from behind.
+{
+  const race = incident([0, 4, 10]);
+  const [me, lead, fast] = [0, 4, 10].map((id) => race.racers.find((r) => r.id === id)!) as [
+    Race["racers"][number],
+    Race["racers"][number],
+    Race["racers"][number],
+  ];
+  const steer = (v: number) => {
+    onLine(me, ascari - 500, 0, 60);
+    onLine(lead, ascari - 475, 3, 60);
+    onLine(fast, ascari - 525, 3, v);
+    return assist(race, me, { gas: true, brake: false, steer: 0 }).steer;
+  };
+  assert.ok(Math.abs(steer(60)) > 0.05, "into the tow with nobody coming");
+  assert.ok(Math.abs(steer(100)) < 0.02, "held for a car closing at 40 m/s");
 }
 // Steering in a braking zone keeps the assist off until the next straight.
 {

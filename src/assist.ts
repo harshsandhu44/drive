@@ -2,7 +2,7 @@
 // marked on it, and a steering assist that holds the line or the tow on the straights and steers
 // round traffic.
 import { brakeAt, CAR_HALF_LENGTH, CAR_HALF_WIDTH, TOP, type Input, type Track } from "./track.ts";
-import { aim, carGrip, SPACE, towCar, type Race, type Racer } from "./race.ts";
+import { aim, carGrip, onStraight, SPACE, towCar, type Race, type Racer } from "./race.ts";
 
 export type Line = "off" | "corners" | "full";
 // A shade for each point of the line: hidden, flat out, a corner coming you'll need to slow for,
@@ -93,7 +93,7 @@ export function guide(
 // free, else the other side. Round a slower car ahead if there's room, as hard as DODGE. Never
 // into a car alongside, through a corner, or on the pit side of the track from the pit entry's
 // approach, where you might be heading in. Your steering wins, and in a braking zone it keeps the
-// assist off until the next straight.
+// assist off until that corner's done.
 const CLEAR = 150;
 const PULL = 0.3;
 const DODGE = 0.7;
@@ -120,12 +120,12 @@ export function assist(race: Race, me: Racer, input: Input): Input {
   // Between a turn-in and its apex.
   const inCorner = CORNERS.some((c) => ahead(c.turnIn, m) < ahead(c.turnIn, c.at));
   const zone = !inCorner && (braking || turn <= CLEAR);
-  if (!near && !zone && !inCorner) me.assistOff = false;
-  if (input.steer) {
-    if (zone || inCorner) me.assistOff = true;
-    return input;
-  }
-  if (me.assistOff || inCorner) return input;
+  // Once in a corner, or steering in a braking zone, off until that corner's done and you're on a
+  // straight again.
+  const straight = onStraight(race.track, atDist(m), g, 1, car.v);
+  if (straight && !zone && !inCorner) me.assistOff = false;
+  if (inCorner || (input.steer && zone)) me.assistOff = true;
+  if (input.steer || me.assistOff || (!zone && !straight)) return input;
   const s = race.track.signed(me.p);
   const now = lateral(car.x, car.y, me.p);
   if (s > PIT_IN - CLEAR && s < PIT_OUT && PIT_SIDE * now > 0) return input;
@@ -136,14 +136,13 @@ export function assist(race: Race, me: Racer, input: Input): Input {
     return d > LENGTH / 2 ? d - LENGTH : d;
   };
   const others = race.racers.filter((o) => o !== me && !o.out && !o.pit);
+  // Alongside, or behind and closing fast enough to be there within a second.
+  const coming = (o: Racer) => gap(o) > -2 * CAR_HALF_LENGTH - 2 - Math.max(0, o.car.v - car.v);
   // No car in the way at `x` across: alongside, or ahead and no quicker than you.
   const free = (x: number, but: Racer) =>
     !others.some(
       (o) =>
-        o !== but &&
-        gap(o) > -2 * CAR_HALF_LENGTH - 2 &&
-        gap(o) < 30 &&
-        Math.abs(side(o) - x) < 2 * CAR_HALF_WIDTH + 0.5,
+        o !== but && coming(o) && gap(o) < 30 && Math.abs(side(o) - x) < 2 * CAR_HALF_WIDTH + 0.5,
     );
   // A car's width out from `o`: the side you're already out on, else the side given first.
   const beside = (o: Racer, first: number) => {
@@ -192,10 +191,15 @@ export function assist(race: Race, me: Racer, input: Input): Input {
   const i = atDist(look);
   let aimed = Math.max(-HALF[i]! + 1.5, Math.min(HALF[i]! - 1.5, to));
   const blocked = others.some((o) => {
-    // Alongside on track, a lap apart or not.
-    if (Math.abs(gap(o)) > 2 * CAR_HALF_LENGTH + 2) return false;
+    // Alongside or coming up from behind, a lap apart or not: on the way across, or where you're
+    // headed.
+    if (!coming(o) || gap(o) > 2 * CAR_HALF_LENGTH + 2) return false;
     const lo = side(o);
-    return (lo - now) * (aimed - now) > 0 && Math.abs(lo - now) < 2 * CAR_HALF_WIDTH + 1.5;
+    return (
+      (lo - now) * (aimed - now) > 0 &&
+      (Math.abs(lo - now) < 2 * CAR_HALF_WIDTH + 1.5 ||
+        Math.abs(lo - aimed) < 2 * CAR_HALF_WIDTH + 0.5)
+    );
   });
   if (blocked) aimed = now;
   return { ...input, steer: Math.max(-most, Math.min(most, aim(car, pointAt(look, aimed)))) };
