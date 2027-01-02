@@ -893,7 +893,7 @@ function boxOut(car: Car, x: number, y: number, fx: number, fy: number, a: numbe
 export const CAR_HALF_LENGTH = 2.75;
 // Closing speed (m/s) above which a hit spins, the spin it gives for each m/s and metre of lever,
 // and the most.
-const SOLID = 10;
+const SOLID = 13;
 const TWIST = 0.5;
 const MAX_YAW = 8;
 // The most a knock turns a car's path (radians).
