@@ -133,7 +133,7 @@ const GRIP = 24.45;
 const ELLIPSE = 0.9;
 // The tyres take up cornering load over about this long, in seconds: a dab at the wheel doesn't
 // cost any brakes.
-const LOAD = 0.15;
+const LOAD = 0.2;
 const BRAKE_MIN = 0.5;
 const THROTTLE_MIN = 0.5;
 // The share of the rear's grip full throttle takes at a standstill, none by TRACTION_V.
