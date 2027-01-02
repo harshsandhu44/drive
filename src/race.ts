@@ -154,7 +154,7 @@ const FORM = 0.002;
 const PULL = 12;
 // A car's width and a metre, centre to centre: the room a computer car leaves one alongside,
 // and how far over it pulls out to pass.
-const SPACE = 2 * CAR_HALF_WIDTH + 1;
+export const SPACE = 2 * CAR_HALF_WIDTH + 1;
 // Defending: a car this close behind (centre to centre, m) that pulls out is covered; the chance
 // is the driver's aggression and this on top.
 const THREAT = 30;
@@ -1701,8 +1701,7 @@ export function aiInput(r: Racer, race: Race): Input {
       if (!tow || gap(tow) > PULL) r.lane = 0;
     // Shown the blue flag, over to the side away from the faster car.
     to = lat(r.blue ? r.blue * SPACE : r.lane || r.defend);
-    if (tow && !r.lane)
-      to = Math.max(-room, Math.min(room, lateral(tow.car.x, tow.car.y, tow.p)));
+    if (tow && !r.lane) to = Math.max(-room, Math.min(room, lateral(tow.car.x, tow.car.y, tow.p)));
     // Behind a car where it is now, at a safe distance: looking far enough ahead to stop for a
     // queue at a hairpin.
     const front = ahead(mine, 0, 120);

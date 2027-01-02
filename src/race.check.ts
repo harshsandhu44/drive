@@ -1,7 +1,16 @@
 // Self-check for the race: grid, tyres, pit lane, contact, wrong way and whole races run
 // headless. Run: node src/race.check.ts
 import assert from "node:assert/strict";
-import { bump, fmt, step, TOP, type Car, type Track } from "./track.ts";
+import {
+  bump,
+  fmt,
+  step,
+  CAR_HALF_LENGTH,
+  CAR_HALF_WIDTH,
+  TOP,
+  type Car,
+  type Track,
+} from "./track.ts";
 import { TRACKS, getTrack } from "./tracks.ts";
 import {
   REAL,
@@ -2480,6 +2489,129 @@ for (const [name, h, side] of [
   const moved = { tyres: eng.tyres, at: eng.at.map((n) => n + 1) };
   assert.equal(editSlot(race, 0, moved), null, "its own slot takes new stop laps");
   assert.deepEqual(me.stops, moved.at);
+}
+
+// Overtaking's helpers: a car put `off` m from the pro line `m` m round Monza at `v`.
+const onLine = (r: Race["racers"][number], m: number, off: number, v: number) => {
+  const [x, y] = pointAt(m, LEVELS.pro.line * RACING[atDist(m)]! + off);
+  Object.assign(r.car, { x, y, h: dirAt(m / LENGTH), v });
+  [r.p, r.dist, r.launch] = [nearest(x, y).p, m, 0];
+};
+const ascari = monza.CORNERS.find((c) => c.name === "Ascari")!.turnIn;
+const parabolica = monza.CORNERS.find((c) => c.name === "Parabolica")!.turnIn;
+
+// One covering move a lap: having made it, no other straight gets one until the next lap.
+{
+  const race = incident([4, 10]);
+  const [threat, ahead] = race.racers as [Race["racers"][number], Race["racers"][number]];
+  const seat = driver(race, ahead.id);
+  const was = seat.aggression;
+  seat.aggression = 100;
+  const at = (turn: number, lap: number) => {
+    onLine(ahead, turn - 400, 0, 70);
+    onLine(threat, turn - 410, 3, 70);
+    ahead.laps = threat.laps = lap;
+    ahead.dist = lap * LENGTH + turn - 400;
+    threat.dist = ahead.dist - 10;
+    aiInput(ahead, race);
+    return ahead.defend;
+  };
+  assert.ok(at(ascari, 2) > 1, "covered on one straight");
+  assert.equal(at(parabolica, 2), 0, "not on another the same lap");
+  assert.ok(at(ascari, 3) > 1, "and again the next lap");
+  seat.aggression = was;
+}
+// Boost is for attacking: none for a rival only behind.
+{
+  const race = incident([4, 10]);
+  const [r, o] = race.racers as [Race["racers"][number], Race["racers"][number]];
+  const boost = (d: number) => {
+    onLine(r, ascari - 400, 0, 70);
+    onLine(o, ascari - 400 + d, 0, 70);
+    r.charge = CAP;
+    return aiInput(r, race).boost;
+  };
+  assert.equal(boost(-20), false, "not for a car behind");
+  assert.equal(boost(20), true, "for one ahead");
+}
+// A computer car follows the car ahead when it moves over, for the tow, but not into a braking zone.
+{
+  const race = incident([4, 10]);
+  const [r, o] = race.racers as [Race["racers"][number], Race["racers"][number]];
+  const steer = (from: number, off: number) => {
+    onLine(r, ascari - from, 0, 70);
+    onLine(o, ascari - from + 25, off, 70);
+    return aiInput(r, race).steer;
+  };
+  assert.ok(steer(500, 3) > 0.05 && steer(500, -3) < -0.05, "with it either way");
+  assert.equal(steer(200, 3), steer(200, -3), "on the line for the corner");
+}
+// The steering assist against a car whose place each frame is `at(t)`: how far across it you are
+// (centre to centre) whenever the two overlap along the track, and at `look` m.
+const assisted = (
+  from: number,
+  v: number,
+  secs: number,
+  at: (t: number, m: number) => { m: number; off: number; v: number },
+  look = 0,
+) => {
+  const race = incident([0, 10]);
+  const me = race.racers.find((r) => r.id === 0)!;
+  const o = race.racers.find((r) => r.id === 10)!;
+  onLine(me, from, 0, v);
+  o.launch = Infinity;
+  let [closest, atLook, before] = [Infinity, 0, 0];
+  for (let t = 0; t < secs; t += DT) {
+    const m = me.p * LENGTH;
+    const lead = at(t, m);
+    onLine(o, lead.m, lead.off, lead.v);
+    o.launch = Infinity;
+    me.car.v = v;
+    tick(race, assist(race, me, { gas: false, brake: false, steer: 0 }), DT);
+    const across = Math.abs(lateral(me.car.x, me.car.y, me.p) - lateral(o.car.x, o.car.y, o.p));
+    if (Math.abs(lead.m - me.p * LENGTH) < 2 * CAR_HALF_LENGTH) closest = Math.min(closest, across);
+    if (m < look) atLook = across;
+    if (m < ascari - 160) before = across;
+  }
+  return { closest, atLook, before };
+};
+// It sits in the tow as the car ahead moves over, until 150 m before the corner, then moves out.
+{
+  const towed = (t: number, m: number) => ({ m: m + 20, off: Math.min(2.5, t), v: 70 });
+  const { before, atLook } = assisted(ascari - 500, 70, 6, towed, ascari - 40);
+  assert.ok(before < 1, `in the tow until then (${before.toFixed(1)} m across)`);
+  assert.ok(atLook >= 2 * CAR_HALF_WIDTH, `and clear for the corner (${atLook.toFixed(1)} m)`);
+}
+// And never hits a slower car, or a braking one, there was room to go round.
+for (const [name, lead] of [
+  ["slower", (t: number) => ({ m: ascari - 640 + 45 * t, off: 0, v: 45 })],
+  [
+    "braking",
+    (t: number) => {
+      const s = Math.min(t, 1.5);
+      return { m: ascari - 660 + 70 * s - 10 * s * s + 40 * (t - s), off: 0, v: 70 - 20 * s };
+    },
+  ],
+] as const) {
+  const { closest } = assisted(ascari - 700, 70, 5, lead);
+  assert.ok(closest < Infinity, `past the ${name} car`);
+  assert.ok(closest >= 2 * CAR_HALF_WIDTH, `round the ${name} car (${closest.toFixed(1)} m)`);
+}
+// Steering in a braking zone keeps the assist off until the next straight.
+{
+  const race = incident([0, 10]);
+  const me = race.racers.find((r) => r.id === 0)!;
+  race.racers = [me];
+  const you = { gas: true, brake: false, steer: 0 };
+  const steer = (m: number, mine = 0) => {
+    onLine(me, m, 3, 70);
+    return assist(race, me, { ...you, steer: mine }).steer;
+  };
+  assert.equal(steer(ascari - 100, 1), 1, "your steering wins");
+  assert.ok(me.assistOff, "and it's off");
+  assert.equal(steer(ascari - 30), 0, "still off at turn-in");
+  assert.equal(steer(ascari + 60), 0, "and through the corner");
+  assert.notEqual(steer(2750), 0, "back on the next straight");
 }
 
 console.log("race: ok");
