@@ -1798,7 +1798,7 @@ for (const boxing of [false, true]) {
     const race = incident([4, 10]);
     const [chaser, other] = race.racers as [Race["racers"][number], Race["racers"][number]];
     const place = (r: typeof chaser, d: number, off: number, speed: number) => {
-      const m = corner.turnIn - 225 + d;
+      const m = corner.turnIn - 125 + d;
       const [x, y] = pointAt(m, LEVELS.pro.line * RACING[atDist(m)]! + off);
       Object.assign(r.car, { x, y, h: dirAt((m + LENGTH) / LENGTH), v: speed });
       [r.p, r.launch] = [nearest(x, y).p, 0];
@@ -1854,10 +1854,10 @@ for (const boxing of [false, true]) {
   assert.equal(setup(100, 10, 0).step(), 0, "no move for a car still in the tow");
   assert.equal(setup(100, 3, 3).step(), 0, "nor across a car alongside");
   assert.equal(setup(100, 60, 3).step(), 0, "nor for one too far back to try");
-  assert.equal(setup(100, 10, 3, 150).step(), 0, "nor under braking");
+  assert.equal(setup(100, 10, 3, 100).step(), 0, "nor under braking");
   const zone = setup(100, 10, 3);
   zone.step();
-  zone.place(zone.ahead, 350, 0);
+  zone.place(zone.ahead, 400, 0);
   assert.equal(zone.step(), 0, "back on the line for the corner");
 }
 // Called in while you're in the pits under it, the team drives you out and on until the Safety
@@ -2545,7 +2545,7 @@ const parabolica = monza.CORNERS.find((c) => c.name === "Parabolica")!.turnIn;
     return aiInput(r, race).steer;
   };
   assert.ok(steer(500, 3) > 0.05 && steer(500, -3) < -0.05, "with it either way");
-  assert.equal(steer(200, 3), steer(200, -3), "on the line for the corner");
+  assert.equal(steer(120, 3), steer(120, -3), "on the line for the corner");
 }
 // Closing on a braking car it's towing in after, not yet in its lane, it brakes in time.
 {

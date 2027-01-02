@@ -1102,6 +1102,7 @@ export type Racer = {
   rolled: number;
   // A pass in progress into the braking zone it's rolled for, pressed on with (see aiInput).
   commit: boolean;
+  zoned: boolean;
   // Defending: the lane (offset from the line) moved to, or 0, and the lap and corner the one
   // move before it was decided on; the lap of the last move made.
   defend: number;
@@ -1371,6 +1372,7 @@ export function newRace(
       mistake: -1,
       rolled: -1,
       commit: false,
+      zoned: false,
       defend: 0,
       defendAt: -1,
       covered: -1,
@@ -1570,18 +1572,21 @@ export function aiInput(r: Racer, race: Race): Input {
       .sort((a, b) => gap(a) - gap(b))[0];
   const now = lateral(car.x, car.y, r.p);
   const mine = off(r);
-  // A braking zone's coming, from where it's rolled for to just past turn-in: no one pulls out for
+  // A braking zone's coming, from 150 m before turn-in to just past it: no one pulls out for
   // a pass, and one in progress is given up for the line, unless the driver presses on. That's
-  // rolled once a zone by aggression, and only for a car that's level with the one it's passing
+  // rolled on the way into the zone by aggression, and only for a car that's level with the one it's passing
   // (up to a car's length ahead of it), never one still behind. ponytail: the lane it's in stays
   // whichever side that is, and the roll's a hash of driver, corner and lap, not race.rand, so
   // it leaves a seeded race's dice alone.
-  const inZone = CORNERS.some((c) => {
+  const zone = CORNERS.findIndex((c) => {
     const d = fwd(m, c.turnIn);
-    return d < 250 || d > LENGTH - 30;
+    return d < 150 || d > LENGTH - 30;
   });
+  const inZone = zone >= 0;
+  const entering = inZone && !r.zoned;
+  r.zoned = inZone;
   if (!inZone) r.commit = false;
-  else if (fresh) {
+  else if (entering) {
     const level = (o: Racer) =>
       o !== r &&
       !o.out &&
@@ -1589,7 +1594,9 @@ export function aiInput(r: Racer, race: Race): Input {
       gap(o) > -4 * CAR_HALF_LENGTH &&
       Math.abs(off(o) - mine) < 2 * SPACE;
     const roll =
-      ((Math.imul(r.id + 1, 2654435761) ^ Math.imul(k + 1, 40503) ^ Math.imul(r.laps + 1, 9973)) >>>
+      ((Math.imul(r.id + 1, 2654435761) ^
+        Math.imul(zone + 1, 40503) ^
+        Math.imul(r.laps + 1, 9973)) >>>
         0) %
       100;
     r.commit =
@@ -1719,8 +1726,8 @@ export function aiInput(r: Racer, race: Race): Input {
       to = Math.max(1 - room, Math.min(room - 1, lateral(tow.car.x, tow.car.y, tow.p)));
     // Behind a car where it is now, at a safe distance: looking far enough ahead to stop for a
     // queue at a hairpin.
-    // In a tow, off the line, also behind whatever's where it's steering or on the line it'll be
-    // back on: a slow car there would be on it too late.
+    // Not pulled out to pass, also behind whatever's where it's steering, and in a tow on the line
+    // it'll be back on: cutting back across, a slow car there would be on it too late.
     for (const lane of tow && !r.lane ? [mine, to - base, 0] : [mine]) {
       const front = ahead(lane, 0, 120);
       if (!front) continue;
